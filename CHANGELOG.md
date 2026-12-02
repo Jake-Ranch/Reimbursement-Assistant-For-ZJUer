@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.4.0
+
+- CNC/3D printing/acrylic/custom processing with a physical deliverable now classifies as **横向专用材料费** and is written into the material stock sheet.
+- Cloud/technical/testing services without a physical deliverable remain **横向测试加工费** and are excluded from the stock sheet.
+- Model/spec fallback for CNC/3D printing/custom/acrylic now points to horizontal material.
+- Word defaults to one item per row, so physical processing items get independent material rows.
+- Rule order: 无法报销 → 横向专用材料费 → 横向测试加工费 → 纵向专用材料费.
+
 ## 1.3.1
 
 - Word 入库单 now defaults to a **single combined file** whose total equals the main window's `材料合计（进材料入库单）`.
