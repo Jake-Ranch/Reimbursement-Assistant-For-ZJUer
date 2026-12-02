@@ -105,6 +105,8 @@ CLASSIFY_FILE = "分类规则.json"
 BLACKLIST_FILE = "无法报销关键词.json"
 NON_REIMBURSABLE_REMARK = "无法报销"
 ENTITY_MATERIAL_REMARK = "实体材料"
+MATERIAL_REMARKS = {"横向专用材料费", "纵向专用材料费", ENTITY_MATERIAL_REMARK}
+_INVOICE_CHARGES = ("价外费用",)
 
 # 空白实物兜底：只用于「分类规则完全没命中」的商品。
 # 有明确单位时优先看单位；名称里出现明显的服务/资料词时，不按实物处理。
@@ -183,6 +185,55 @@ def effective_classify(name, unit, classify, spec=""):
         return "横向测试加工费", "型号：" + str(spec or "").strip()
     if is_physical_item(name, unit):
         return ENTITY_MATERIAL_REMARK, ENTITY_MATERIAL_REMARK
+    return rm, kw
+
+
+def is_invoice_charge(name) -> bool:
+    """发票级附加费（如价外费用），不是独立商品。"""
+    nm = _norm_token(name)
+    return any(k in nm for k in _INVOICE_CHARGES)
+
+
+def annotate_invoice_items(inv: dict, classify):
+    """给同一张发票的明细做分类，并让价外费用跟随该票的材料归类。
+
+    只有「价外费用」这类发票级附费、且同一张票存在专用材料时，才跟随；
+    没有材料的票仍保持未分类，不会凭空变成材料。
+    """
+    items = [it for it in (inv.get("items") or []) if not is_summary_item(it)]
+    base = []
+    for it in items:
+        rm, kw = effective_classify(
+            it.get("name") or "", it.get("unit") or "",
+            classify, it.get("spec") or "")
+        base.append((it, rm, kw))
+    vertical = sum(int(it.get("subtotal_c") or 0) for it, rm, _kw in base
+                   if rm == "纵向专用材料费")
+    horizontal = sum(int(it.get("subtotal_c") or 0) for it, rm, _kw in base
+                     if rm in ("横向专用材料费", ENTITY_MATERIAL_REMARK))
+    if vertical <= 0 and horizontal <= 0:
+        follow = None
+    elif vertical > horizontal:
+        follow = "纵向专用材料费"
+    else:
+        follow = "横向专用材料费"
+    out = []
+    for it, rm, kw in base:
+        row = dict(it)
+        if not rm and follow and is_invoice_charge(it.get("name") or ""):
+            row["_follow_remark"] = follow
+            row["_follow_kw"] = "随票：" + follow
+        out.append(row)
+    return out
+
+
+def effective_item_remark(item: dict, classify):
+    """先按商品分类；若已标注为随票附费，则跟随同票材料。"""
+    rm, kw = effective_classify(
+        item.get("name") or "", item.get("unit") or "",
+        classify, item.get("spec") or "")
+    if not rm and item.get("_follow_remark"):
+        return item["_follow_remark"], item.get("_follow_kw") or "随票材料"
     return rm, kw
 
 
@@ -966,12 +1017,9 @@ def flatten_rows(invoices, classify=None) -> list:
     rows = []
     n = 0
     for inv in invoices:
-        for it in inv.get("items") or []:
-            if is_summary_item(it):
-                continue
+        for it in annotate_invoice_items(inv, classify):
             n += 1
-            rm, kw = effective_classify(it.get("name") or "", it.get("unit") or "",
-                                        classify, it.get("spec") or "")
+            rm, kw = effective_item_remark(it, classify)
             rows.append({
                 "index": n,
                 "invoice_no": inv.get("invoice_no") or "",

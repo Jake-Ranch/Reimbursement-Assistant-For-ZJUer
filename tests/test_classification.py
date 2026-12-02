@@ -61,6 +61,22 @@ def test_spec_cnc_falls_back_to_horizontal_test():
         "*金属制品*其他金属制品", "件", c, "")[0] == core.ENTITY_MATERIAL_REMARK
 
 
+def test_invoice_charge_follows_same_invoice_material():
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+    inv = {"items": [
+        {"name": "*金属制品*304不锈钢螺丝", "spec": "", "unit": "件",
+         "subtotal_c": 10000, "amount_c": 10000, "tax_c": 0},
+        {"name": "*集成电路*价外费用", "spec": "", "unit": "个",
+         "subtotal_c": 260, "amount_c": 257, "tax_c": 3},
+    ]}
+    ann = core.annotate_invoice_items(inv, c)
+    assert core.effective_item_remark(ann[1], c)[0] == "纵向专用材料费"
+    only_fee = {"items": [{"name": "*集成电路*价外费用", "spec": "", "unit": "个",
+                           "subtotal_c": 260, "amount_c": 257, "tax_c": 3}]}
+    ann2 = core.annotate_invoice_items(only_fee, c)
+    assert core.effective_item_remark(ann2[0], c)[0] == ""
+
+
 def test_default_rules_are_not_personal():
     text = repr(core.DEFAULT_CLASSIFY)
     forbidden = ["手机号", "身份证", "@", "发票号码"]

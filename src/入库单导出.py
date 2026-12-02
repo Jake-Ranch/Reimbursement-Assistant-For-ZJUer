@@ -34,8 +34,8 @@ from docx.table import _Row
 from docx.text.run import Run
 
 from 发票提取核心 import (NON_REIMBURSABLE_REMARK, ENTITY_MATERIAL_REMARK,
-                          effective_classify, is_summary_item,
-                          fmt_money, rmb_upper)
+                          annotate_invoice_items, effective_item_remark,
+                          is_summary_item, fmt_money, rmb_upper)
 
 # 分类备注 → 进哪一份
 LONG_GROUP_REMARKS = {"纵向专用材料费", "纵向测试加工费"}
@@ -413,13 +413,11 @@ def _remark_for(inv: dict, classify, merged: bool) -> tuple:
         return "", None, []
     if not merged:
         it = inv["items"][0]
-        rm, kw = effective_classify(it.get("name") or "", it.get("unit") or "",
-                                    classify, it.get("spec") or "")
+        rm, kw = effective_item_remark(it, classify)
         return rm, kw, []
     marks, first_kw = [], None
     for it in inv["items"]:
-        m, kw = effective_classify(it.get("name") or "", it.get("unit") or "",
-                                   classify, it.get("spec") or "")
+        m, kw = effective_item_remark(it, classify)
         if m not in marks:
             marks.append(m)
         if first_kw is None:
@@ -466,19 +464,16 @@ def build_rows(invoices: list, classify=None, by_invoice: bool = True,
     rows, total, warnings = [], 0, []
     n = 0
     for inv in invoices:
-        items = [it for it in (inv.get("items") or []) if not is_summary_item(it)]
+        items = annotate_invoice_items(inv, classify)
         if not items:
             warnings.append("%s：没有明细，已跳过" % inv.get("file", ""))
             continue
-        if len(items) != len(inv.get("items") or []):
-            inv = dict(inv)
-            inv["items"] = items
+        inv = dict(inv)
+        inv["items"] = items
         if classify:
             keep, dropped_nr, dropped_service = [], [], []
             for it in items:
-                rm, _kw = effective_classify(
-                    it.get("name") or "", it.get("unit") or "",
-                    classify, it.get("spec") or "")
+                rm, _kw = effective_item_remark(it, classify)
                 if rm == NON_REIMBURSABLE_REMARK:
                     dropped_nr.append(it)
                 elif materials_only and rm not in MATERIAL_REMARKS:
@@ -512,9 +507,7 @@ def build_rows(invoices: list, classify=None, by_invoice: bool = True,
         else:
             for it in inv["items"]:
                 n += 1
-                rm, cls_kw = effective_classify(
-                    it.get("name") or "", it.get("unit") or "",
-                    classify, it.get("spec") or "") if classify else ("", None)
+                rm, cls_kw = effective_item_remark(it, classify) if classify else ("", None)
                 rows.append({
                     "index": n,
                     "name": _clean_name(it["name"]),
@@ -589,12 +582,8 @@ def generate(invoices, classify, out_dir: str, template: str,
     non_reimb = excluded_service = material_count = 0
     if classify:
         for inv in invoices:
-            for it in inv.get("items") or []:
-                if is_summary_item(it):
-                    continue
-                rm = effective_classify(
-                    it.get("name") or "", it.get("unit") or "",
-                    classify, it.get("spec") or "")[0]
+            for it in annotate_invoice_items(inv, classify):
+                rm = effective_item_remark(it, classify)[0]
                 if rm == NON_REIMBURSABLE_REMARK:
                     non_reimb += 1
                 elif rm in MATERIAL_REMARKS:

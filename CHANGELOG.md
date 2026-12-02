@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.0
+
+- Same-invoice `价外费用` now follows the invoice's material classification and is written into the material stock sheet when the invoice contains material items.
+- Fees on invoices without material remain counted but unclassified.
+- Added tests for invoice-level fee following.
+
 ## 1.1.0
 
 - Test-processing items (server/cloud, 3D printing, CNC/metal processing, acrylic/custom, testing) are classified as **横向测试加工费** instead of 纵向.
