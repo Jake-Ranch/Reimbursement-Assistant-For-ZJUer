@@ -1,0 +1,340 @@
+﻿# -*- coding: utf-8 -*-
+# SPDX-FileCopyrightText: 2026 Jake-Ranch and contributors
+# SPDX-License-Identifier: MIT
+"""分类规则导出.py —— 把 分类规则.json 导出成可维护/可打印的 xlsx。
+
+无法报销也作为「分类规则」的一条；记录按钮会把关键词追加进这条规则。
+每次导出/覆盖都写同一个文件，不按批次生成新文件。
+"""
+from __future__ import annotations
+
+import os
+import time
+
+from openpyxl import Workbook
+from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
+from openpyxl.utils import get_column_letter
+
+NR = "无法报销"
+LONG = {"纵向专用材料费", "纵向测试加工费"}
+LATERAL = "横向专用材料费"
+
+TITLE_FILL = PatternFill("solid", fgColor="1F3864")
+TITLE_FONT = Font(name="微软雅黑", size=15, bold=True, color="FFFFFF")
+HEAD_FILL = PatternFill("solid", fgColor="2F5597")
+HEAD_FONT = Font(name="微软雅黑", size=10, bold=True, color="FFFFFF")
+BODY = Font(name="微软雅黑", size=10)
+THIN = Side(style="thin", color="C9D3E0")
+BORDER = Border(left=THIN, right=THIN, top=THIN, bottom=THIN)
+WRAP = Alignment(vertical="top", wrap_text=True)
+CENTER = Alignment(horizontal="center", vertical="center", wrap_text=True)
+FILL_RED = PatternFill("solid", fgColor="FCE4E4")
+FILL_BLUE = PatternFill("solid", fgColor="DDEBF7")
+FILL_GREEN = PatternFill("solid", fgColor="E2EFDA")
+FILL_GREY = PatternFill("solid", fgColor="F2F2F2")
+FILL_LIGHT = PatternFill("solid", fgColor="F7F9FC")
+
+
+def _dest(remark: str) -> str:
+    if remark == NR:
+        return "不入库单；自动锁定"
+    if remark in LONG:
+        return "纵向入库单"
+    if remark == LATERAL:
+        return "横向入库单"
+    if remark == "横向测试加工费":
+        return "横向入库单（测试加工费）"
+    if remark == "实体材料":
+        return "横向入库单（按横向专用材料费统计）"
+    if not remark:
+        return "横向入库单（备注留空）"
+    return "横向入库单（非纵向备注）"
+
+
+def _in_word(remark: str) -> str:
+    if remark == NR:
+        return "否（剔除）"
+    if remark in LONG:
+        return "是（纵向）"
+    if remark == LATERAL:
+        return "是（横向）"
+    if remark in ("横向测试加工费", "实体材料"):
+        return "是（横向）"
+    if not remark:
+        return "是（横向，备注空）"
+    return "是（横向）"
+
+
+def _classify(rule_list, name: str):
+    low = str(name or "").lower()
+    for r in rule_list:
+        for k in (r.get("关键词") or []):
+            k = str(k).strip()
+            if k and k.lower() in low:
+                return str(r.get("备注") or "").strip(), k
+    return "", None
+
+
+def _make_sheet(wb, name, title, headers, widths, tab, rows, fills=None,
+                row_height=32):
+    ws = wb.create_sheet(name)
+    ws.sheet_view.showGridLines = False
+    ws.sheet_properties.tabColor = tab
+    n = len(headers)
+    ws.merge_cells(start_row=1, start_column=1, end_row=1, end_column=n)
+    c = ws.cell(1, 1, title)
+    c.fill = TITLE_FILL
+    c.font = TITLE_FONT
+    c.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 30
+    for i, h in enumerate(headers, 1):
+        cell = ws.cell(2, i, h)
+        cell.fill = HEAD_FILL
+        cell.font = HEAD_FONT
+        cell.alignment = CENTER
+        cell.border = BORDER
+    ws.row_dimensions[2].height = 30
+    for r in rows:
+        ws.append(r)
+    for ridx in range(3, ws.max_row + 1):
+        fill = fills[ridx - 3] if fills and ridx - 3 < len(fills) else None
+        for cidx in range(1, n + 1):
+            cell = ws.cell(ridx, cidx)
+            cell.font = BODY
+            cell.border = BORDER
+            cell.alignment = WRAP
+            if fill:
+                cell.fill = fill
+        ws.row_dimensions[ridx].height = row_height
+    for i, w in enumerate(widths, 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+    ws.freeze_panes = "A3"
+    ws.auto_filter.ref = "A2:%s%d" % (get_column_letter(n), max(2, ws.max_row))
+    ws.print_title_rows = "1:2"
+    ws.page_setup.orientation = "landscape"
+    ws.page_setup.fitToWidth = 1
+    ws.sheet_properties.pageSetUpPr.fitToPage = True
+    return ws
+
+
+def export_rules_xlsx(rules: dict, out_path: str, rules_path: str = "") -> dict:
+    """把规则导出到固定 xlsx；无法报销记录从「无法报销」规则里取。"""
+    rlist = list(rules.get("规则") or [])
+    kw_total = sum(len(r.get("关键词") or []) for r in rlist)
+    nr_rule = next((r for r in rlist if str(r.get("备注") or "").strip() == NR), None)
+    records = list((nr_rule or {}).get("记录") or [])
+
+    wb = Workbook()
+    wb.remove(wb.active)
+    wb.properties.title = "发票分类判断规则"
+    wb.properties.subject = "横向/纵向、专用材料费、无法报销规则"
+    wb.properties.creator = "发票信息提取工具"
+    wb.properties.description = "由 分类规则.json 导出；程序实际读取 JSON。"
+
+    # ---------------- 说明 ----------------
+    ws = wb.create_sheet("说明")
+    ws.sheet_view.showGridLines = False
+    ws.sheet_properties.tabColor = "1F3864"
+    ws.merge_cells("A1:B1")
+    c = ws["A1"]
+    c.value = "发票分类判断规则"
+    c.fill = TITLE_FILL
+    c.font = TITLE_FONT
+    c.alignment = Alignment(horizontal="left", vertical="center")
+    ws.row_dimensions[1].height = 36
+
+    info = [
+        ("生成时间", time.strftime("%Y-%m-%d %H:%M:%S")),
+        ("分类规则文件", rules_path or "(内置默认)"),
+        ("规则数量", len(rlist)),
+        ("关键词总数", kw_total),
+        ("无法报销记录数", len(records)),
+        ("本文件说明", "这是导出快照；程序读取 分类规则.json，修改本 xlsx 不会改变分类。"),
+    ]
+    r = 3
+    for k, v in info:
+        ws.cell(r, 1, k).font = Font(name="微软雅黑", size=10, bold=True)
+        ws.cell(r, 1).fill = FILL_GREY
+        ws.cell(r, 1).border = BORDER
+        ws.cell(r, 1).alignment = Alignment(vertical="center")
+        ws.cell(r, 2, v).font = BODY
+        ws.cell(r, 2).border = BORDER
+        ws.cell(r, 2).alignment = WRAP
+        r += 1
+
+    sections = [
+        ("一句话原则",
+         "横向/纵向不是按销售方、金额、日期判断的。工具只看每个商品的「品名」，按规则顺序匹配关键词；"
+         "命中第一条规则的备注，再按备注分文件。空白但属于实物的商品会兜底为「实体材料」，按横向专用材料费统计。"),
+        ("决策树（从上到下，命中即停）",
+         "品名\n"
+         " ├─ 含 手机 / 手机膜 / 钢化膜 / 鼠标 → 无法报销\n"
+         " ├─ 含 加工费/测试费/加工服务/金属加工/CNC/加工件 → 横向测试加工费\n"
+         " ├─ 含 服务 → 纵向测试加工费\n"
+         " ├─ 含 横向关键词 → 横向专用材料费\n"
+         " ├─ 含 纵向关键词 → 纵向专用材料费\n"
+         " └─ 都没命中 → 实物兜底「实体材料」；虚拟服务/资料留空"),
+        ("分到哪个文件",
+         "纵向专用材料费 / 纵向测试加工费 → 纵向入库单\n"
+         "横向专用材料费 / 横向测试加工费 / 实体材料 → 横向入库单\n"
+         "无法报销 → 两个入库单都不进；自动不勾选/锁定；关键词维护在规则表\n"
+         "空备注（仅非实物）→ 横向入库单，但备注留空，需要人工确认"),
+        ("专用材料费怎么判断",
+         "「专用材料费」不是材质推断，而是规则备注名。横向/纵向专用材料费各有一条规则；"
+         "横向/纵向测试加工费另算。品名都没命中时，若单位/品名判断为实物，备注写「实体材料」，"
+         "金额计入横向专用材料费；虚拟服务、资料、软件、数据等仍留空。"),
+        ("重要限制",
+         "1. 只匹配品名，不匹配型号/规格、销售方、金额、日期。\n"
+         "2. 规则顺序就是优先级，第一条命中即停；顺序为 无法报销 → 横向测试 → 服务 → 横向专用 → 纵向专用。\n"
+         "3. 空备注只保留给非实物/无法判断的商品；实物空白会自动兜底实体材料。\n"
+         "4. 无法报销规则的关键词由右键加入/删除和记录按钮维护；修改后自动更新本 xlsx。\n"
+         "5. 本 xlsx 是导出快照；程序读取 分类规则.json。"),
+    ]
+    r += 1
+    for title, text in sections:
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
+        c = ws.cell(r, 1, title)
+        c.fill = HEAD_FILL
+        c.font = HEAD_FONT
+        c.alignment = Alignment(vertical="center")
+        c.border = BORDER
+        ws.row_dimensions[r].height = 24
+        r += 1
+        ws.merge_cells(start_row=r, start_column=1, end_row=r, end_column=2)
+        c = ws.cell(r, 1, text)
+        c.font = BODY
+        c.alignment = WRAP
+        c.border = BORDER
+        c.fill = FILL_LIGHT
+        ws.row_dimensions[r].height = max(48, 24 * (text.count("\n") + 1))
+        r += 2
+    ws.column_dimensions["A"].width = 24
+    ws.column_dimensions["B"].width = 118
+
+    # ---------------- 分类规则 ----------------
+    rows, fills = [], []
+    for i, rule in enumerate(rlist, 1):
+        remark = str(rule.get("备注") or "").strip()
+        kws = [str(k).strip() for k in (rule.get("关键词") or []) if str(k).strip()]
+        rows.append([
+            i, remark, _dest(remark), "品名包含以下任一关键词",
+            len(kws), "、".join(kws), rule.get("说明") or "",
+            len(rule.get("记录") or []), _in_word(remark),
+            ("是（命中即不勾选/锁定）" if remark == NR else "否"),
+        ])
+        fills.append(FILL_RED if remark == NR else (FILL_BLUE if remark in LONG else FILL_GREEN))
+    _make_sheet(wb, "分类规则", "分类规则总表（顺序 = 优先级，命中第一条即停）",
+                ["优先级", "备注", "去向", "判断条件", "关键词数量", "全部关键词",
+                 "规则说明", "记录数", "是否进入库单", "自动锁定"],
+                [8, 18, 26, 22, 10, 82, 42, 8, 18, 24], "C00000",
+                rows, fills=fills, row_height=110)
+
+    # ---------------- 关键词明细 ----------------
+    rows, fills, seq = [], [], 0
+    for i, rule in enumerate(rlist, 1):
+        remark = str(rule.get("备注") or "").strip()
+        for k in (rule.get("关键词") or []):
+            k = str(k).strip()
+            if not k:
+                continue
+            seq += 1
+            rows.append([seq, i, remark, _dest(remark), k, len(k)])
+            fills.append(FILL_RED if remark == NR else (FILL_BLUE if remark in LONG else FILL_GREEN))
+    _make_sheet(wb, "关键词明细", "全部关键词明细（共 %d 个）" % len(rows),
+                ["序号", "优先级", "备注", "去向", "关键词", "字符数"],
+                [8, 8, 18, 26, 32, 8], "C00000", rows, fills=fills, row_height=24)
+
+    # ---------------- 横向纵向分组 ----------------
+    group_rows = [
+        ["纵向专用材料费", "纵向", "备注属于纵向类；进入纵向入库单"],
+        ["纵向测试加工费", "纵向", "备注属于纵向类；进入纵向入库单"],
+        ["横向专用材料费", "横向", "备注属于横向类；进入横向入库单"],
+        ["横向测试加工费", "横向", "横向外发测试/加工费；进入横向入库单"],
+        ["实体材料", "横向", "空白但判断为实物；备注写实体材料，金额计入横向专用材料费"],
+        ["无法报销", "不入库单", "从两个入库单剔除；自动不勾选/锁定；关键词维护在规则表"],
+        ["空备注（非实物）", "横向", "虚拟服务/资料等无法判断实物；仍放横向，但备注留空，需要人工确认"],
+    ]
+    _make_sheet(wb, "横向纵向分组", "备注 → 文件分组（纵向/横向按备注分）",
+                ["分类备注", "进入哪个文件", "说明"], [26, 22, 92], "548235",
+                group_rows, row_height=45)
+
+    # ---------------- 专用材料费 ----------------
+    special = []
+    for rule in rlist:
+        remark = str(rule.get("备注") or "").strip()
+        if "专用材料费" not in remark:
+            continue
+        kws = [str(k).strip() for k in (rule.get("关键词") or []) if str(k).strip()]
+        special.append([remark, "纵向" if remark in LONG else "横向",
+                        "品名包含以下关键词之一", len(kws), "、".join(kws),
+                        rule.get("说明") or ""])
+    special.append(["纵向测试加工费", "纵向", "关键词是「服务」，不是专用材料费", 1, "服务",
+                    "名称含「服务」的商品走这一条。"])
+    special.append(["横向测试加工费", "横向", "横向外发测试/加工费", 14,
+                    "加工费、测试费、加工服务、金属加工、cnc加工、加工件等",
+                    "排在「服务」之前，先识别横向加工/测试。"])
+    special.append(["实体材料", "横向", "空白实物兜底，不是关键词规则", 0, "—",
+                    "单位/品名判断为实物时自动写；金额计入横向专用材料费。"])
+    _make_sheet(wb, "专用材料费", "专用材料费怎么判断（只是备注名，不是材质推断）",
+                ["类型", "文件分组", "判断方式", "关键词数量", "全部关键词", "说明"],
+                [24, 14, 36, 10, 88, 46], "BF8F00", special,
+                fills=[FILL_BLUE if x[1] == "纵向" else FILL_GREEN for x in special],
+                row_height=110)
+
+    # ---------------- 判定示例 ----------------
+    examples = [
+        ("*生产生活服务*云服务费", "", "命中服务"),
+        ("*现代服务*3D打印服务", "", "服务规则在3D打印之前"),
+        ("*塑料制品*3D打印产品", "", "命中3d打印，走横向"),
+        ("*金属制品*304不锈钢螺丝", "", "命中螺丝，走纵向"),
+        ("*金属制品*螺丝刀", "", "横向螺丝刀排在纵向螺丝之前"),
+        ("*塑料制品*亚克力制品", "", "命中亚克力，走纵向"),
+        ("*移动通信设备*手机镜头", "", "无法报销规则最前"),
+        ("*计算机外部设备*鼠标", "", "鼠标属于无法报销"),
+        ("*计算机外部设备*键盘", "", "键盘仍是横向"),
+        ("*金属制品*加工件", "件", "命中加工件，走横向测试"),
+        ("*金属制品*其他金属制品", "cnc加工件", "品名不命中；实物兜底实体材料，按横向专用材料费"),
+        ("*集成电路*价外费用", "个", "含费用，属非实物，备注留空"),
+        ("*杂项*未知商品", "", "没有关键词且非实物，空备注"),
+    ]
+    ex = []
+    for name, spec, note in examples:
+        remark, kw = _classify(rlist, name)
+        ex.append([name, spec or "—", kw or "—", remark or "空备注",
+                   _dest(remark) if remark else "横向（备注留空）", note])
+    _make_sheet(wb, "判定示例", "判定示例（按当前规则实际匹配）",
+                ["商品品名", "型号（不参与）", "命中关键词", "分类备注", "去向", "说明"],
+                [42, 24, 16, 22, 28, 66], "7030A0", ex, row_height=40)
+
+    # ---------------- 无法报销记录 ----------------
+    rec_rows = []
+    for i, rec in enumerate(records, 1):
+        rec_rows.append([i, rec.get("关键词") or "",
+                         rec.get("发票号码") or rec.get("来源发票") or "",
+                         rec.get("品名") or "", rec.get("时间") or ""])
+    if not rec_rows:
+        rec_rows = [["—", "还没有记录", "", "", "点「记录未勾选为无法报销」并保存后追加到这里"]]
+    _make_sheet(wb, "无法报销记录", "无法报销关键词记录（维护在「无法报销」规则里，全局共享）",
+                ["序号", "关键词", "来源发票", "品名", "记录时间"],
+                [8, 36, 26, 52, 22], "808080", rec_rows, row_height=30)
+
+    # ---------------- 注意事项 ----------------
+    notes = [
+        [1, "只查品名", "型号/规格、销售方、金额、日期都不参与；cnc加工件写在型号里不会命中。"],
+        [2, "顺序优先", "规则从上到下，第一条命中即停；无法报销 → 横向测试 → 服务 → 横向专用 → 纵向专用 的顺序不要随意调。"],
+        [3, "3D打印服务 vs 产品", "「3D打印服务」含服务，走纵向测试；「3D打印产品」才走横向。"],
+        [4, "螺丝刀 vs 螺丝", "横向专用规则在纵向专用前，螺丝刀先命中横向；顺序反了会被纵向螺丝抢走。"],
+        [5, "鼠标 vs 键盘", "鼠标在无法报销；键盘仍在横向。"],
+        [6, "无法报销的维护方式", "右键加入/删除或记录按钮修改「无法报销」规则，修改后自动更新本 xlsx，保留之前关键词。"],
+        [7, "实体材料不是规则", "空白实物的兜底备注为「实体材料」，不写进关键词规则；金额计入横向专用材料费。"],
+        [8, "空备注只给非实物", "虚拟服务、资料、软件、数据、价外费用等无法判断为实物的，仍留空，需要人工确认。"],
+        [9, "本文件是导出快照", "程序实际读取 分类规则.json；改本 xlsx 不会改变判断。"],
+    ]
+    _make_sheet(wb, "注意事项", "注意事项与常见误区",
+                ["编号", "主题", "说明"], [8, 26, 110], "808080", notes,
+                row_height=50)
+
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)) or ".", exist_ok=True)
+    wb.save(out_path)
+    return {"path": out_path, "rules": len(rlist), "keywords": kw_total,
+            "records": len(records), "sheets": len(wb.sheetnames)}

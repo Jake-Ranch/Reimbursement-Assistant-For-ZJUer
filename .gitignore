@@ -1,0 +1,79 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+.venv/
+venv/
+env/
+htmlcov/
+.coverage
+.coverage.*
+.mypy_cache/
+.ruff_cache/
+
+# Build / release artifacts
+build/
+dist/
+dist_install/
+*.spec
+*.exe
+*.zip
+*.msi
+
+# Local configuration / user data
+分类规则.local.json
+设置.json
+%APPDATA%/
+发票信息提取_安装包_*.zip
+
+# Invoices and personal source documents
+*.pdf
+*.ofd
+*.jpg
+*.jpeg
+*.png
+2026*发票/
+*报销/
+入库单/
+打印用PDF/
+发票明细*.csv
+发票信息提取*.csv
+发票信息提取*.json
+发票信息提取*.xlsx
+无法报销列表_*.xlsx
+
+# Generated Word / Excel (keep only the bundled templates)
+*.doc
+*.docx
+*.xls
+*.xlsx
+!src/空白模板.docx
+!src/发票分类判断规则.xlsx
+~$*
+
+# Secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+*.keystore
+id_rsa
+id_ed25519
+
+# Logs and temporary files
+*.log
+*.bak
+*.bak_*
+*.tmp
+*.temp
+*.old
+
+# OS / editor
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/

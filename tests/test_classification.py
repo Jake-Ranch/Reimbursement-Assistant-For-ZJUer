@@ -1,0 +1,47 @@
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+import 发票提取核心 as core  # noqa: E402
+
+
+def test_summary_artifact_detection():
+    assert core.is_summary_item({"name": "合", "spec": "计"})
+    assert core.is_summary_item({"name": "合计", "spec": ""})
+    assert not core.is_summary_item({"name": "其他金属制品", "spec": "cnc加工件"})
+
+
+def test_physical_item_heuristic():
+    assert core.is_physical_item("*计算机外部设备*存储卡", "个")
+    assert core.is_physical_item("*金属制品*其他金属制品", "件")
+    assert not core.is_physical_item("*现代服务*3D打印服务", "项")
+    assert not core.is_physical_item("*集成电路*价外费用", "个")
+    assert not core.is_physical_item("*资料*实验报告", "份")
+
+
+def test_blank_physical_falls_back_to_entity_material():
+    classify = lambda name: ("纵向测试加工费", "服务") if "服务" in name else ("", None)
+    assert core.effective_classify(
+        "*现代服务*3D打印服务", "项", classify)[0] == "纵向测试加工费"
+    assert core.effective_classify(
+        "*杂项*未知金属件", "件", classify)[0] == core.ENTITY_MATERIAL_REMARK
+    assert core.effective_classify(
+        "*集成电路*价外费用", "个", classify)[0] == ""
+
+
+def test_default_rule_order_and_categories():
+    remarks = [r["备注"] for r in core.DEFAULT_CLASSIFY["规则"]]
+    assert remarks[:3] == ["无法报销", "横向测试加工费", "纵向测试加工费"]
+    assert "横向专用材料费" in remarks
+    assert "纵向专用材料费" in remarks
+    nr = next(r for r in core.DEFAULT_CLASSIFY["规则"] if r["备注"] == "无法报销")
+    assert "记录" in nr
+
+
+def test_default_rules_are_not_personal():
+    text = repr(core.DEFAULT_CLASSIFY)
+    forbidden = ["手机号", "身份证", "@", "发票号码"]
+    for item in forbidden:
+        assert item not in text
