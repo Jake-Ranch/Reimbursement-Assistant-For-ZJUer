@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.0
+
+- Test-processing items (server/cloud, 3D printing, CNC/metal processing, acrylic/custom, testing) are classified as **横向测试加工费** instead of 纵向.
+- Material stock sheet now contains **only** 专用材料费 / 实体材料; test-processing, services, and non-physical blank items are counted but not written to Word.
+- Spec/model fallback: `cnc加工件`, `3D打印`, `定制`, `亚克力` in the specification are treated as horizontal test processing when the product name does not match.
+- Added explicit physical vs. virtual heuristics and the `实体材料` fallback.
+- Four-category UI: 横向/纵向 × 专用材料费/测试加工费, with test-processing shown but marked as not included in the material stock sheet.
+- Right-click add/remove of non-reimbursable keywords with automatic rule/xlsx updates.
+- Clean sample template/rules; no invoice records in the repository.
+
 ## 1.0.0
 
 Initial open-source release.

@@ -1440,6 +1440,8 @@ class App:
             extra.append("其中实体材料 ¥%s（已计入横向材料费）" % core.fmt_money(entity))
         if uncat:
             extra.append("未分类（非实物） ¥%s" % core.fmt_money(uncat))
+        if lat_test or long_test:
+            extra.append("测试加工费仅统计，不入材料入库单")
         self.stat_extra.set("　".join(extra) if extra else ("全部已分类" if checked else ""))
         return s
 
@@ -1861,7 +1863,8 @@ class App:
                  bg=BG, fg=INK, font=(FONT, 12, "bold")).grid(
             row=0, column=0, columnspan=3, sticky="w")
         tk.Label(body, text="只处理「发票汇总」里打勾的发票；按模板逐行填写，覆盖前自动备份。\n"
-                           "「无法报销」的商品会自动剔除，不进入入库单。",
+                           "只写入专用材料费（含实体材料）；测试加工费/服务、无法报销、空白非实物\n"
+                           "不进入材料入库单。",
                  bg=BG, fg=MUTED, font=(FONT, 9), justify="left").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(int(4 * s), int(14 * s)))
 
@@ -1869,7 +1872,6 @@ class App:
         out_var = tk.StringVar(value=out_default)
         by_inv = tk.BooleanVar(value=True)
         split = tk.BooleanVar(value=True)
-        stamp = tk.BooleanVar(value=False)
 
         def label(r, text):
             tk.Label(body, text=text, bg=BG, fg=INK, font=(FONT, 9)).grid(
@@ -1913,8 +1915,6 @@ class App:
         opts.grid(row=5, column=1, columnspan=2, sticky="w", padx=int(8 * s), pady=int(2 * s))
         ttk.Checkbutton(opts, text="按分类规则拆成「纵向」「横向」两份（不勾 = 合并成一份）",
                         variable=split).pack(anchor="w")
-        ttk.Checkbutton(opts, text="非实物未分类的也标注为「横向专用材料费」（默认备注留空）",
-                        variable=stamp).pack(anchor="w")
 
         tk.Label(body, text="分类规则：%s" % (self.classify_path or "内置默认"),
                  bg=BG, fg=MUTED, font=(FONT, 8), anchor="w").grid(
@@ -1942,7 +1942,7 @@ class App:
             try:
                 res = word_export.generate(
                     invs, self.classify, out_dir, tpl,
-                    by_invoice=by_inv.get(), stamp_unknown=stamp.get(),
+                    by_invoice=by_inv.get(),
                     split_groups=split.get())
             except Exception as e:                  # noqa: BLE001
                 gen_btn.state(["!disabled"])
@@ -1963,8 +1963,8 @@ class App:
                         info["path"]), "ok")
                 else:
                     self._log("【%s】没有明细，未生成" % grp, "warn")
-            if res["uncertain"]:
-                self._log("[!] %d 行非实物未分类，备注留空，已放入横向" % res["uncertain"], "warn")
+            if res.get("excluded_service"):
+                self._log("[!] %d 项测试加工/服务/非实物未写入材料入库单" % res["excluded_service"], "warn")
             if res.get("non_reimbursable"):
                 self._log("[!] %d 项无法报销商品已从入库单剔除（按「无法报销」规则）"
                           % res["non_reimbursable"], "warn")
@@ -1977,10 +1977,9 @@ class App:
                     lines.append("· %s：%d 行，合计 ¥%s" % (grp, info["rows"], info["total"]))
                 else:
                     lines.append("· %s：没有明细，未生成" % grp)
-            if res["uncertain"]:
-                lines.append("")
-                lines.append("⚠ 其中 %d 行非实物未分类，备注留空（已放入横向），请人工复核。"
-                             % res["uncertain"])
+            if res.get("excluded_service"):
+                lines.append("· 已排除测试加工/服务/非实物 %d 项（不入材料入库单）"
+                             % res["excluded_service"])
             if res.get("non_reimbursable"):
                 lines.append("· 已剔除无法报销商品 %d 项（按「无法报销」规则）"
                              % res["non_reimbursable"])
@@ -2324,6 +2323,7 @@ class App:
             "     只有勾选的发票才计入价税合计、商品明细、Excel/CSV/JSON 和入库单 Word。\n"
             "     工具栏可填开票起始日（只保留该日至今），默认按发票号码自动去重。\n"
             "3. 点「生成入库单 Word…」生成《浙江大学科研材料入库单》（默认拆成「纵向」「横向」两份，\n"
+            "   只写入专用材料费/实体材料；测试加工费/服务只统计，不写入材料入库单）。\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
             "   点「导出 纵向/横向 PDF…」按分类分别导出两个 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n\n"
@@ -2338,14 +2338,16 @@ class App:
             "· 默认自动去重；取消「自动去重」后，重复号码整行标红，方便检查；\n"
             "· 开票日期填起始日后，只保留该日至今的发票；\n"
             "· 「分类」列按 分类规则.json 的关键词给出（纵向/横向 × 专用材料费/测试加工费）；\n"
-            "  一条都不命中的空白商品：单位/品名判断为实物 → 备注「实体材料」，按横向专用材料费统计；\n"
-            "  虚拟服务/资料（服务、报告、软件、数据、价外费用等）→ 备注留空，运行时单独提示。\n\n"
+            "  测试加工/服务统一归横向测试加工费，只统计，不写入材料入库单；\n"
+            "  一条都不命中的空白商品：单位/品名判断为实物 → 备注「实体材料」，写入材料入库单；\n"
+            "  型号/规格含 cnc加工件、3D打印、定制、亚克力等 → 横向测试加工费；\n"
+            "  虚拟服务/资料（服务、报告、软件、数据、价外费用等）→ 只统计不入材料入库单。\n\n"
             "分类规则 / 无法报销\n"
             "------------------------------\n"
             "· 规则文件：%APPDATA%\\发票信息提取\\分类规则.json\n"
             "  菜单「工具 → 编辑分类规则.json」可直接打开，改完点「工具 → 重新载入分类规则」。\n"
-            "· 现有类型：纵向专用材料费、纵向测试加工费、横向专用材料费、横向测试加工费、无法报销；\n"
-            "  顺序：无法报销 → 横向测试 → 服务 → 横向专用 → 纵向专用。\n"
+            "· 现有类型：纵向专用材料费、横向专用材料费、实体材料、横向测试加工费、无法报销；\n"
+            "  顺序：无法报销 → 横向测试 → 横向专用 → 纵向专用。\n"
             "· 规则按顺序匹配「品名」关键词（子串、不区分大小写），第一条命中即生效；\n"
             "  所以「无法报销」规则要放在最前面。\n"
             "· 无法报销：手机、手机膜、鼠标等私人用品；不进库单，并自动不勾选/锁定。\n"
@@ -2514,8 +2516,8 @@ def selftest(args) -> int:
                             grp, info["rows"], info["total"], os.path.basename(info["path"])))
                     else:
                         log("WORD【%s】: 无明细, 未生成" % grp)
-                if wr["uncertain"]:
-                    log("WORD: %d 行非实物未分类, 备注留空" % wr["uncertain"])
+                if wr.get("excluded_service"):
+                    log("WORD: %d 项测试加工/服务/非实物未写入材料入库单" % wr["excluded_service"])
             else:
                 log("WORD: 找不到模板 %s" % tpl)
         log("自检结果：✅ 通过")

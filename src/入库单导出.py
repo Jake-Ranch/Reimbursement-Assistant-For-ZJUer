@@ -39,6 +39,7 @@ from 发票提取核心 import (NON_REIMBURSABLE_REMARK, ENTITY_MATERIAL_REMARK,
 
 # 分类备注 → 进哪一份
 LONG_GROUP_REMARKS = {"纵向专用材料费", "纵向测试加工费"}
+MATERIAL_REMARKS = {"横向专用材料费", "纵向专用材料费", ENTITY_MATERIAL_REMARK}
 LATERAL_DEFAULT = "横向专用材料费"
 LONG_GROUP = "纵向"
 LATERAL_GROUP = "横向"
@@ -412,11 +413,13 @@ def _remark_for(inv: dict, classify, merged: bool) -> tuple:
         return "", None, []
     if not merged:
         it = inv["items"][0]
-        rm, kw = effective_classify(it.get("name") or "", it.get("unit") or "", classify)
+        rm, kw = effective_classify(it.get("name") or "", it.get("unit") or "",
+                                    classify, it.get("spec") or "")
         return rm, kw, []
     marks, first_kw = [], None
     for it in inv["items"]:
-        m, kw = effective_classify(it.get("name") or "", it.get("unit") or "", classify)
+        m, kw = effective_classify(it.get("name") or "", it.get("unit") or "",
+                                   classify, it.get("spec") or "")
         if m not in marks:
             marks.append(m)
         if first_kw is None:
@@ -454,8 +457,12 @@ def _merge_invoice(inv: dict, index: int, classify, merge_detail: bool = False) 
 
 
 def build_rows(invoices: list, classify=None, by_invoice: bool = True,
-               merge_detail: bool = False) -> tuple:
-    """把发票明细摊平成入库单行。返回 (rows, total_cents, warnings)。"""
+               merge_detail: bool = False, materials_only: bool = True) -> tuple:
+    """把发票明细摊平成入库单行。返回 (rows, total_cents, warnings)。
+
+    materials_only=True 时只保留专用材料费/实体材料；测试加工费、服务、
+    空白非实物都不写入材料入库单。
+    """
     rows, total, warnings = [], 0, []
     n = 0
     for inv in invoices:
@@ -466,25 +473,33 @@ def build_rows(invoices: list, classify=None, by_invoice: bool = True,
         if len(items) != len(inv.get("items") or []):
             inv = dict(inv)
             inv["items"] = items
-        # 「无法报销」的商品不进入入库单；同一张票里混有时只保留可报销部分
         if classify:
-            keep, dropped = [], []
+            keep, dropped_nr, dropped_service = [], [], []
             for it in items:
-                rm, _kw = classify(it.get("name") or "")
+                rm, _kw = effective_classify(
+                    it.get("name") or "", it.get("unit") or "",
+                    classify, it.get("spec") or "")
                 if rm == NON_REIMBURSABLE_REMARK:
-                    dropped.append(it)
+                    dropped_nr.append(it)
+                elif materials_only and rm not in MATERIAL_REMARKS:
+                    dropped_service.append(it)
                 else:
                     keep.append(it)
-            if dropped:
+            if dropped_nr:
                 warnings.append("%s（%s）：%d 项无法报销商品已从入库单剔除（%s）" % (
-                    inv.get("invoice_no") or "", inv.get("file", ""), len(dropped),
+                    inv.get("invoice_no") or "", inv.get("file", ""), len(dropped_nr),
                     "、".join(_clean_name(it.get("name") or "")[:24]
-                             for it in dropped[:5])))
-                if not keep:
-                    continue
-                inv = dict(inv)
-                inv["items"] = keep
-                inv["total"] = sum(int(it.get("subtotal_c") or 0) for it in keep)
+                             for it in dropped_nr[:5])))
+            if dropped_service:
+                warnings.append("%s（%s）：%d 项测试加工/服务/非实物未写入材料入库单（%s）" % (
+                    inv.get("invoice_no") or "", inv.get("file", ""), len(dropped_service),
+                    "、".join(_clean_name(it.get("name") or "")[:24]
+                             for it in dropped_service[:5])))
+            if not keep:
+                continue
+            inv = dict(inv)
+            inv["items"] = keep
+            inv["total"] = sum(int(it.get("subtotal_c") or 0) for it in keep)
         if by_invoice:
             n += 1
             r = _merge_invoice(inv, n, classify, merge_detail)
@@ -499,7 +514,7 @@ def build_rows(invoices: list, classify=None, by_invoice: bool = True,
                 n += 1
                 rm, cls_kw = effective_classify(
                     it.get("name") or "", it.get("unit") or "",
-                    classify) if classify else ("", None)
+                    classify, it.get("spec") or "") if classify else ("", None)
                 rows.append({
                     "index": n,
                     "name": _clean_name(it["name"]),
@@ -571,26 +586,39 @@ def generate(invoices, classify, out_dir: str, template: str,
     if split_groups and not classify:
         raise RuntimeError("分类规则未加载，无法拆分纵向/横向")
 
-    non_reimb = 0
+    non_reimb = excluded_service = material_count = 0
     if classify:
         for inv in invoices:
             for it in inv.get("items") or []:
-                if classify(it.get("name") or "")[0] == NON_REIMBURSABLE_REMARK:
+                if is_summary_item(it):
+                    continue
+                rm = effective_classify(
+                    it.get("name") or "", it.get("unit") or "",
+                    classify, it.get("spec") or "")[0]
+                if rm == NON_REIMBURSABLE_REMARK:
                     non_reimb += 1
+                elif rm in MATERIAL_REMARKS:
+                    material_count += 1
+                else:
+                    excluded_service += 1
     rows, _total, warns = build_rows(invoices, classify,
                                      by_invoice=by_invoice,
-                                     merge_detail=merge_detail)
-    rows = [r for r in rows if r.get("remark") != NON_REIMBURSABLE_REMARK]
+                                     merge_detail=merge_detail,
+                                     materials_only=True)
     if not rows:
+        if excluded_service:
+            raise RuntimeError("没有专用材料费可写入材料入库单；"
+                               "测试加工费/服务只统计，不写入材料入库单。")
         if non_reimb:
-            raise RuntimeError("勾选的发票全部是「无法报销」商品，入库单没有可写内容；"
-                               "请用「无法报销列表」导出。")
-        raise RuntimeError("没有可写入入库单的明细")
+            raise RuntimeError("勾选的发票全部是「无法报销」商品，材料入库单没有可写内容。")
+        raise RuntimeError("没有可写入材料入库单的专用材料")
     label = label or batch_label(invoices)
     os.makedirs(out_dir, exist_ok=True)
 
     result = {"out_dir": out_dir, "label": label, "uncertain": 0,
               "non_reimbursable": non_reimb,
+              "excluded_service": excluded_service,
+              "material_items": material_count,
               "groups": {}, "warnings": list(warns), "template": template}
 
     if not split_groups:
@@ -604,12 +632,7 @@ def generate(invoices, classify, out_dir: str, template: str,
     groups = {LONG_GROUP: [], LATERAL_GROUP: []}
     for r in rows:
         rm = r["remark"]
-        is_uncertain = not r.get("_cls_matched")
         grp = LONG_GROUP if rm in LONG_GROUP_REMARKS else LATERAL_GROUP
-        if is_uncertain and grp == LATERAL_GROUP:
-            result["uncertain"] += 1
-            if stamp_unknown:
-                r = dict(r, remark=LATERAL_DEFAULT)
         groups[grp].append(r)
 
     for grp in (LONG_GROUP, LATERAL_GROUP):

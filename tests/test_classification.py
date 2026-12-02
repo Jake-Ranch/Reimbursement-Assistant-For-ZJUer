@@ -40,6 +40,27 @@ def test_default_rule_order_and_categories():
     assert "记录" in nr
 
 
+def test_test_processing_is_horizontal_and_vertical_rule_is_empty():
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+    for name in (
+        "*现代服务*3D打印服务",
+        "*塑料制品*亚克力制品",
+        "*生产生活服务*云服务费",
+        "*金属制品*cnc加工件",
+    ):
+        assert c(name)[0] == "横向测试加工费", name
+    zx = next(r for r in core.DEFAULT_CLASSIFY["规则"] if r["备注"] == "纵向测试加工费")
+    assert zx["关键词"] == []
+
+
+def test_spec_cnc_falls_back_to_horizontal_test():
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+    assert core.effective_classify(
+        "*金属制品*其他金属制品", "件", c, "cnc加工件")[0] == "横向测试加工费"
+    assert core.effective_classify(
+        "*金属制品*其他金属制品", "件", c, "")[0] == core.ENTITY_MATERIAL_REMARK
+
+
 def test_default_rules_are_not_personal():
     text = repr(core.DEFAULT_CLASSIFY)
     forbidden = ["手机号", "身份证", "@", "发票号码"]
