@@ -195,12 +195,14 @@ def is_invoice_charge(name) -> bool:
 
 
 def annotate_invoice_items(inv: dict, classify):
-    """给同一张发票的明细做分类，并让价外费用跟随该票的材料归类。
+    """给同一张发票的明细做分类；空白商品默认横向专用材料费。
 
-    只有「价外费用」这类发票级附费、且同一张票存在专用材料时，才跟随；
-    没有材料的票仍保持未分类，不会凭空变成材料。
+    「价外费用」这类发票级附费，若同票存在专用材料，则跟随材料类别；
+    若没有材料，则和其他空白商品一样默认横向专用材料费。
     """
     items = [it for it in (inv.get("items") or []) if not is_summary_item(it)]
+    if not classify:
+        return [dict(it) for it in items]
     base = []
     for it in items:
         rm, kw = effective_classify(
@@ -220,29 +222,36 @@ def annotate_invoice_items(inv: dict, classify):
     out = []
     for it, rm, kw in base:
         row = dict(it)
-        if not rm and follow and is_invoice_charge(it.get("name") or ""):
-            row["_follow_remark"] = follow
-            row["_follow_kw"] = "随票：" + follow
+        if not rm:
+            if follow and is_invoice_charge(it.get("name") or ""):
+                row["_follow_remark"] = follow
+                row["_follow_kw"] = "随票：" + follow
+            else:
+                row["_default_material"] = True
         out.append(row)
     return out
 
 
 def effective_item_remark(item: dict, classify):
-    """先按商品分类；若已标注为随票附费，则跟随同票材料。"""
+    """先按商品分类；随票附费跟随材料；其余空白默认横向材料。"""
     rm, kw = effective_classify(
         item.get("name") or "", item.get("unit") or "",
         classify, item.get("spec") or "")
-    if not rm and item.get("_follow_remark"):
+    if rm:
+        return rm, kw
+    if item.get("_follow_remark"):
         return item["_follow_remark"], item.get("_follow_kw") or "随票材料"
+    if item.get("_default_material"):
+        return "横向专用材料费", "默认材料"
     return rm, kw
 
 
 DEFAULT_CLASSIFY = {
     "_说明": ("按'品名'逐条匹配关键词(不区分大小写、子串匹配), 命中第一条规则就用它的'备注'。"
-              "★ 一条都不命中时：若单位/品名判断为实物，备注写「实体材料」，按横向专用材料费统计；"
-              "虚拟服务/资料仍留空，运行时单独列出来。规则顺序 = 优先级, 不要随意调换。"
+              "★ 一条都不命中时：若单位/品名判断为实物，备注写「实体材料」；其他空白默认「横向专用材料费」，"
+              "系统不再保留未分类。规则顺序 = 优先级, 不要随意调换。"
               "★ 测试加工/服务统一归「横向测试加工费」，只统计，不写入材料入库单；"
-              "只有专用材料费（含实体材料）写入材料入库单。"
+              "只有专用材料费（含实体材料/默认材料）写入材料入库单。"
               "★「无法报销」规则必须放在最前面，命中后不会进入入库单，只会进无法报销列表。"),
     "默认备注": "",
     "规则": [

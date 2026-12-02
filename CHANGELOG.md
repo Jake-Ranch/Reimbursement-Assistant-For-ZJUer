@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Removed the unclassified bucket: all items that do not match a rule now default to **横向专用材料费**.
+- Blank physical items still use the `实体材料` remark and are counted as horizontal material.
+- Same-invoice `价外费用` follows the invoice's material classification; if the invoice has no material, it defaults to horizontal material.
+- Updated UI, Word output, rule guide, docs and tests accordingly.
+
 ## 1.2.0
 
 - Same-invoice `价外费用` now follows the invoice's material classification and is written into the material stock sheet when the invoice contains material items.
