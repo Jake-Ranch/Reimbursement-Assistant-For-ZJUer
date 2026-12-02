@@ -16,13 +16,13 @@
     │ 每张发票一行：号码/日期/商品名称/金额/来源 │ 每个商品一行 │ 过程信息 │
     └───────────┘ └────────────┘ └───────────┘
     共 N 张发票 / M 条明细 / 价税合计 ¥xxx
-    [复制表格] [导出 Excel] [导出 CSV] [纵向/横向 PDF] [导出分类规则] [打开 PDF]
+    [复制表格] [导出 Excel] [导出 CSV] [四类合并 PDF] [导出分类规则] [打开 PDF]
 
 · 支持把 PDF 直接拖进窗口；
 · 支持一个 PDF 里合并了多张发票（逐页识别）；
 · 同一发票号码自动只保留一张（可取消勾选，重复的标红）；
 · 开票日期填起始日，只保留该日至今的发票；留空=全部；
-· 勾选后可按纵向/横向分别合并成两个 PDF，按开票日期排序，输出到 PDF 所在文件夹；
+· 勾选后可按四类分别合并成四个 PDF，按开票日期排序，输出到 PDF 所在文件夹；
 · 「无法报销」商品（手机/手机膜/鼠标等）不进库单、自动锁定；关键词维护在规则表；
 · 未勾选发票可记录为无法报销关键词，直接追加到「无法报销」规则，下次自动锁定不勾选；
 · 明细表/汇总表右键商品可「列入无法报销并锁定」或「删除无法报销关键词」，自动追加/删除关键词、锁定/解锁发票，并自动更新规则表 xlsx；
@@ -60,6 +60,7 @@ except Exception:                                   # noqa: BLE001
     TkinterDnD = None                               # type: ignore
     _HAS_DND = False
 
+PDF_GROUP_KEYS = ("横向专用材料", "纵向专用材料", "横向测试加工", "纵向测试加工")
 APP_TITLE = "发票信息提取"
 APP_SUB = "PDF 发票 → 结构化信息（号码 / 日期 / 购销方 / 明细 / 价税合计）"
 FONT = "Microsoft YaHei UI"
@@ -520,7 +521,7 @@ class App:
                                    style="Primary.TButton", command=self.export_word)
         self.btn_word.pack(side="left")
         self.btn_word.state(["disabled"])
-        self.btn_pdf = ttk.Button(bottom, text="导出 纵向/横向 PDF…  Ctrl+P", command=self.export_pdf)
+        self.btn_pdf = ttk.Button(bottom, text="导出 四类合并 PDF…  Ctrl+P", command=self.export_pdf)
         self.btn_pdf.pack(side="left", padx=(int(8 * s), 0))
         self.btn_pdf.state(["disabled"])
         self.btn_rules = ttk.Button(bottom, text="导出分类规则 xlsx…", command=self.export_rules_xlsx)
@@ -600,7 +601,7 @@ class App:
         m_file.add_command(label="导出 Excel…", accelerator="Ctrl+E", command=self.export_xlsx)
         m_file.add_command(label="导出 CSV…", command=self.export_csv)
         m_file.add_command(label="导出 JSON…", command=self.export_json)
-        m_file.add_command(label="导出 纵向/横向 发票 PDF…", accelerator="Ctrl+P", command=self.export_pdf)
+        m_file.add_command(label="导出 四类合并 发票 PDF…", accelerator="Ctrl+P", command=self.export_pdf)
         m_file.add_command(label="导出分类规则 xlsx…", command=self.export_rules_xlsx)
         m_file.add_separator()
         m_file.add_command(label="退出", command=self.on_close)
@@ -2079,44 +2080,28 @@ class App:
         self._log("已导出 JSON：%s" % path, "ok")
         self._set_status("已导出：%s" % os.path.basename(path))
 
-    def _pdf_group_for_invoice(self, inv):
-        """返回 (组名|None, 是否混类, 是否含无法报销, 纵向金额分, 横向金额分)。"""
-        if not self.classify:
-            return None, False, False, 0, 0
-        long = lat = 0
-        has_nr = False
-        for it in inv.get("items") or []:
-            rm, _kw = self.classify(it.get("name") or "")
-            sub = int(it.get("subtotal_c") or 0)
-            if rm == core.NON_REIMBURSABLE_REMARK:
-                has_nr = True
-            elif rm in word_export.LONG_GROUP_REMARKS:
-                long += sub
-            else:
-                lat += sub
-        if long == 0 and lat == 0:
-            return None, False, has_nr, long, lat
-        mixed = bool(long and lat)
-        if mixed:
-            grp = "纵向" if long >= lat else "横向"
-        else:
-            grp = "纵向" if long else "横向"
-        return grp, mixed, has_nr, long, lat
-
     def _split_pdf_groups(self, invs):
-        groups = {"纵向": [], "横向": []}
+        """按四类拆发票：同一张票可同时进入多个类别的合并 PDF。"""
+        groups = {k: [] for k in PDF_GROUP_KEYS}
         skipped, mixed, warnings = [], [], []
         for inv in invs:
-            grp, is_mixed, has_nr, long, lat = self._pdf_group_for_invoice(inv)
-            if grp is None:
-                skipped.append(inv)
-                continue
-            groups[grp].append(inv)
-            if is_mixed:
-                mixed.append((inv, grp, long, lat))
+            cats, has_nr = set(), False
+            for it in word_export.annotate_invoice_items(inv, self.classify):
+                rm, _kw = word_export.effective_item_remark(it, self.classify)
+                if rm == core.NON_REIMBURSABLE_REMARK:
+                    has_nr = True
+                else:
+                    cats.add(PDF_GROUP_KEYS[word_export._group_index(rm)])
             if has_nr:
                 warnings.append("%s 含无法报销商品，PDF 仍含整张发票" %
                                 (inv.get("invoice_no") or inv.get("file") or ""))
+            if not cats:
+                skipped.append(inv)
+                continue
+            for c in cats:
+                groups[c].append(inv)
+            if len(cats) > 1:
+                mixed.append((inv, sorted(cats)))
         for g in groups.values():
             g.sort(key=lambda x: (str(x.get("date") or "9999-99-99"),
                                   str(x.get("invoice_no") or "")))
@@ -2133,15 +2118,15 @@ class App:
         return path
 
     def export_pdf(self):
-        """按分类拆成【纵向】【横向】两个 PDF，按开票日期排序，写入固定目录。"""
+        """按主界面四类分别合并发票 PDF，按开票日期排序。"""
         invs = self._need_checked()
         if not invs:
             return
         groups, skipped, mixed, split_warns = self._split_pdf_groups(invs)
-        if not groups["纵向"] and not groups["横向"]:
+        if not any(groups.values()):
             messagebox.showinfo(
                 APP_TITLE,
-                "当前勾选的发票没有可归入纵向/横向的明细。\n\n"
+                "当前勾选的发票没有可归入四类的明细。\n\n"
                 "可能都是「无法报销」，或没有商品明细。")
             return
         out_dir = os.path.join(self._batch_dir(), "打印用PDF")
@@ -2152,11 +2137,12 @@ class App:
             return
         stamp = time.strftime("%Y%m%d_%H%M%S")
         results, errors = [], []
-        self._set_status("正在按开票日期合并纵向/横向发票…")
+        self._set_status("正在按开票日期合并四类发票…")
         self.root.update_idletasks()
-        for label in ("纵向", "横向"):
+        for label in PDF_GROUP_KEYS:
             items = groups[label]
             if not items:
+                self._log("【%s】没有发票，未生成合并 PDF" % label, "info")
                 continue
             path = self._unique_pdf_path(out_dir, label, stamp)
             try:
@@ -2181,24 +2167,26 @@ class App:
             self._set_status("合并 PDF 失败")
             return
         if skipped:
-            self._log("[!] %d 张发票没有可归类的纵向/横向明细，已跳过：%s" % (
+            self._log("[!] %d 张发票没有可归入四类的明细，已跳过：%s" % (
                 len(skipped), "、".join(
                     (x.get("invoice_no") or x.get("file") or "") for x in skipped[:10])), "warn")
-        for inv, grp, long, lat in mixed[:10]:
-            self._log("[!] %s 同时含纵向/横向明细（纵向 %s / 横向 %s），按金额归入【%s】" % (
-                inv.get("invoice_no") or inv.get("file") or "",
-                core.fmt_money(long), core.fmt_money(lat), grp), "warn")
+        for inv, cats in mixed[:10]:
+            self._log("[!] %s 同时含多类明细（%s），已分别放入对应 PDF" % (
+                inv.get("invoice_no") or inv.get("file") or "", " / ".join(cats)), "warn")
         for w in split_warns:
             self._log("[!] " + w, "warn")
 
-        lines = ["已按开票日期从早到晚合并："]
+        lines = ["已按开票日期从早到晚合并四类发票："]
         for res in results:
             lines.append("· %s：%d 张，%d 页\n  %s" % (
                 res["label"], res["invoices"], res["pages"], res["path"]))
+        for label in PDF_GROUP_KEYS:
+            if not groups[label]:
+                lines.append("· %s：没有发票，未生成" % label)
         if skipped:
             lines.append("\n跳过 %d 张（没有可归类明细/全是无法报销）" % len(skipped))
         if mixed:
-            lines.append("另有 %d 张同时含纵向/横向，按金额较大的一类归档（详见运行日志）" % len(mixed))
+            lines.append("另有 %d 张同时含多类明细，已分别放入对应 PDF（详见运行日志）" % len(mixed))
         if errors:
             lines.append("\n失败：\n" + "\n".join(errors))
         lines.append("\n输出文件夹：\n%s" % out_dir)
@@ -2333,7 +2321,7 @@ class App:
             "   每个商品一行，不合并发票，四份金额分别对应主界面四个小项目；无法报销商品剔除。\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
-            "   点「导出 纵向/横向 PDF…」按分类分别导出两个 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n\n"
+            "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n\n"
             "   点「导出分类规则 xlsx…」把当前规则（含无法报销关键词）覆盖写入同一个规则表。\n\n"
             "小技巧\n"
             "------------------------------\n"
@@ -2345,8 +2333,8 @@ class App:
             "· 默认自动去重；取消「自动去重」后，重复号码整行标红，方便检查；\n"
             "· 开票日期填起始日后，只保留该日至今的发票；\n"
             "· 「分类」列按 分类规则.json 的关键词给出（纵向/横向 × 专用材料费/测试加工费）；\n"
-            "  测试加工/服务：CNC/3D打印/亚克力/定制等有实物的加工 → 横向专用材料费；\n"
-            "  云服务/技术服务/测试检测等 → 横向测试加工费，写入单独的测试加工入库单；\n"
+            "  测试加工/服务：CNC/3D打印/亚克力/定制/STEP/STP/IGS/IGES 等测试加工 → 横向测试加工费；\n"
+            "  测试加工费写入单独的横向测试加工入库单，不并进材料单；\n"
             "  空白商品：实物 → 实体材料；其他空白默认横向专用材料费；同票价外费用跟随该票材料；\n"
             "  型号/规格含 cnc加工件、3D打印、定制、亚克力等 → 横向专用材料费；\n\n"
             "分类规则 / 无法报销\n"

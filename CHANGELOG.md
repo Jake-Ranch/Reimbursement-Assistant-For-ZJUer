@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- `.STEP` / `.STP` / `.IGS` / `.IGES` 3D custom files now classify as **横向测试加工费**, not material.
+- Merged invoice PDFs now follow the same four buckets as the four stock sheets: 横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工.
+- An invoice spanning multiple categories appears in each corresponding PDF; each PDF matches the amount/category of its stock sheet.
+- Empty categories skip PDF generation but still get a 0.00 stock sheet.
+
 ## 1.5.0
 
 - Word now generates **four separate stock sheets**: 横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工, one for each main-window bucket.

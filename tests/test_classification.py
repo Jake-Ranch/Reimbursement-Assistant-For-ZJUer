@@ -46,6 +46,7 @@ def test_test_processing_is_horizontal():
         "*现代服务*3D打印服务",
         "*塑料制品*亚克力制品",
         "*金属制品*cnc加工件",
+        "*金属制品*minif-11-fittings.STEP",
         "*生产生活服务*云服务费",
     ):
         assert c(name)[0] == "横向测试加工费", name
