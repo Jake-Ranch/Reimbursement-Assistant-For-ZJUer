@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+- Word output files and document titles now use the exact four category names:
+  `横向专用材料入库单`, `纵向专用材料入库单`, `横向测试加工入库单`, `纵向测试加工入库单`.
+- No extra “科研材料/科研测试加工” naming.
+
 ## 1.6.1
 
 - 3D-printing consumables such as 抛光液/光敏树脂/打印树脂/3D打印耗材/打印耗材 now classify as **横向专用材料费**, not 横向测试加工费.

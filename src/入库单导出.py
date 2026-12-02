@@ -46,10 +46,10 @@ LATERAL_GROUP = "横向"
 
 # 四份入库单：和主界面四个小项目一一对应
 FOUR_GROUPS = [
-    ("横向专用材料", "material", "科研材料入库单_横向_%s.docx"),
-    ("纵向专用材料", "material", "科研材料入库单_纵向_%s.docx"),
-    ("横向测试加工", "test", "科研测试加工入库单_横向_%s.docx"),
-    ("纵向测试加工", "test", "科研测试加工入库单_纵向_%s.docx"),
+    ("横向专用材料", "material", "横向专用材料入库单_%s.docx"),
+    ("纵向专用材料", "material", "纵向专用材料入库单_%s.docx"),
+    ("横向测试加工", "test", "横向测试加工入库单_%s.docx"),
+    ("纵向测试加工", "test", "纵向测试加工入库单_%s.docx"),
 ]
 
 
@@ -268,7 +268,8 @@ def lock_files(docx_path: str) -> list:
 # ----------------------------------------------------------------------------
 def fill_docx(docx_path: str, out_path: str, rows_data: list, total_cents: int,
               keep_old: bool = False, repeat_header: bool = True,
-              backup: bool = True, doc_kind: str = "material") -> dict:
+              backup: bool = True, doc_kind: str = "material",
+              doc_title: str = "") -> dict:
     """
     把 rows_data 填进模板表格。
     rows_data 每项: dict(index, name, spec, unit, qty, amount, tax, subtotal, remark)
@@ -285,11 +286,17 @@ def fill_docx(docx_path: str, out_path: str, rows_data: list, total_cents: int,
     if hdr_idx is None or tot_idx is None or tot_idx <= hdr_idx + 1:
         raise RuntimeError("模板结构不符合预期：表头行=%s 合计行=%s" % (hdr_idx, tot_idx))
 
-    if doc_kind == "test":
+    if doc_title:
+        for cell in _row_cells(tbl.rows[0]):
+            if "浙江大学" in cell.text:
+                _set_cell_text(cell, "浙江大学%s（财务记账联）" % doc_title)
+                break
+    elif doc_kind == "test":
         for cell in _row_cells(tbl.rows[0]):
             if "科研材料入库单" in cell.text:
                 _set_cell_text(cell, cell.text.replace("科研材料入库单", "科研测试加工入库单"))
                 break
+    if doc_kind == "test":
         for cell in _row_cells(tbl.rows[hdr_idx]):
             t = cell.text.replace("\n", "")
             if "品名" in t:
@@ -582,7 +589,7 @@ def batch_label(invoices) -> str:
 # 生成
 # ----------------------------------------------------------------------------
 def _write_group(template: str, out_path: str, rows: list,
-                 doc_kind: str = "material") -> dict:
+                 doc_kind: str = "material", doc_title: str = "") -> dict:
     """把一组行写进一份 docx（编号从 1 重排、重算合计）。"""
     new_rows, sub = [], 0
     for i, r in enumerate(rows, 1):
@@ -591,7 +598,8 @@ def _write_group(template: str, out_path: str, rows: list,
         rr["index"] = i
         new_rows.append(rr)
     info = fill_docx(template, out_path, new_rows, sub, keep_old=False,
-                     repeat_header=True, backup=True, doc_kind=doc_kind)
+                     repeat_header=True, backup=True, doc_kind=doc_kind,
+                     doc_title=doc_title)
     info.update({"path": out_path, "rows": len(new_rows),
                  "total": fmt_money(sub), "upper": rmb_upper(sub)})
     return info
@@ -649,7 +657,8 @@ def generate(invoices, classify, out_dir: str, template: str,
         out_path = os.path.join(out_dir, pattern % label)
         if os.path.abspath(out_path) == os.path.abspath(template):
             raise RuntimeError("输出文件与模板是同一个文件，请换一个输出目录")
-        info = _write_group(template, out_path, grows, doc_kind=doc_kind)
+        info = _write_group(template, out_path, grows, doc_kind=doc_kind,
+                            doc_title=key + "入库单")
         info["key"] = key
         info["doc_kind"] = doc_kind
         locks = lock_files(out_path)
