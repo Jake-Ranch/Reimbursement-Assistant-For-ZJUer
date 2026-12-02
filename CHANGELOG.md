@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- Word now generates **four separate stock sheets**: 横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工, one for each main-window bucket.
+- No more merging across categories and no invoice-level merging: every item is its own row.
+- CNC/3D-printing/acrylic/custom/cloud/testing services stay **横向测试加工费** and go into the separate 横向测试加工 sheet, not the material sheet.
+- Reverted the 1.4.0 behaviour that moved physical processing into material.
+- Material sheets and test-processing sheets use different titles/headers.
+
 ## 1.4.0
 
 - CNC/3D printing/acrylic/custom processing with a physical deliverable now classifies as **横向专用材料费** and is written into the material stock sheet.

@@ -44,6 +44,26 @@ LATERAL_DEFAULT = "横向专用材料费"
 LONG_GROUP = "纵向"
 LATERAL_GROUP = "横向"
 
+# 四份入库单：和主界面四个小项目一一对应
+FOUR_GROUPS = [
+    ("横向专用材料", "material", "科研材料入库单_横向_%s.docx"),
+    ("纵向专用材料", "material", "科研材料入库单_纵向_%s.docx"),
+    ("横向测试加工", "test", "科研测试加工入库单_横向_%s.docx"),
+    ("纵向测试加工", "test", "科研测试加工入库单_纵向_%s.docx"),
+]
+
+
+def _group_index(remark: str) -> int:
+    if remark in ("横向专用材料费", ENTITY_MATERIAL_REMARK) or not remark:
+        return 0
+    if remark == "纵向专用材料费":
+        return 1
+    if remark == "横向测试加工费":
+        return 2
+    if remark == "纵向测试加工费":
+        return 3
+    return 0
+
 
 # ----------------------------------------------------------------------------
 # docx 单元格
@@ -248,7 +268,7 @@ def lock_files(docx_path: str) -> list:
 # ----------------------------------------------------------------------------
 def fill_docx(docx_path: str, out_path: str, rows_data: list, total_cents: int,
               keep_old: bool = False, repeat_header: bool = True,
-              backup: bool = True) -> dict:
+              backup: bool = True, doc_kind: str = "material") -> dict:
     """
     把 rows_data 填进模板表格。
     rows_data 每项: dict(index, name, spec, unit, qty, amount, tax, subtotal, remark)
@@ -264,6 +284,18 @@ def fill_docx(docx_path: str, out_path: str, rows_data: list, total_cents: int,
     tot_idx = _find_row(tbl, lambda r: r.cells[0].text.strip().startswith("金额合计"))
     if hdr_idx is None or tot_idx is None or tot_idx <= hdr_idx + 1:
         raise RuntimeError("模板结构不符合预期：表头行=%s 合计行=%s" % (hdr_idx, tot_idx))
+
+    if doc_kind == "test":
+        for cell in _row_cells(tbl.rows[0]):
+            if "科研材料入库单" in cell.text:
+                _set_cell_text(cell, cell.text.replace("科研材料入库单", "科研测试加工入库单"))
+                break
+        for cell in _row_cells(tbl.rows[hdr_idx]):
+            t = cell.text.replace("\n", "")
+            if "品名" in t:
+                _set_cell_text(cell, "测试加工名称")
+            elif "入库" in t and "数量" in t:
+                _set_cell_text(cell, "数量")
 
     data_first = hdr_idx + 1
     # 项目行右上角的“年 月 日”自动填当前日期
@@ -316,8 +348,9 @@ def fill_docx(docx_path: str, out_path: str, rows_data: list, total_cents: int,
     # ★ 落盘前先在内存里复核：数据行必须"正好等于"本次要写的行数
     def _data_rows(docobj):
         tt = docobj.tables[0]
-        h = _find_row(tt, lambda r: any("品名" in c.text for c in _row_cells(r))
-                      and any("编号" in c.text for c in _row_cells(r)))
+        h = _find_row(tt, lambda r: any("编号" in c.text for c in _row_cells(r))
+                      and any(("品名" in c.text or "测试加工名称" in c.text)
+                              for c in _row_cells(r)))
         t = _find_row(tt, lambda r: r.cells[0].text.strip().startswith("金额合计"))
         return h, t
 
@@ -548,7 +581,8 @@ def batch_label(invoices) -> str:
 # ----------------------------------------------------------------------------
 # 生成
 # ----------------------------------------------------------------------------
-def _write_group(template: str, out_path: str, rows: list) -> dict:
+def _write_group(template: str, out_path: str, rows: list,
+                 doc_kind: str = "material") -> dict:
     """把一组行写进一份 docx（编号从 1 重排、重算合计）。"""
     new_rows, sub = [], 0
     for i, r in enumerate(rows, 1):
@@ -557,95 +591,74 @@ def _write_group(template: str, out_path: str, rows: list) -> dict:
         rr["index"] = i
         new_rows.append(rr)
     info = fill_docx(template, out_path, new_rows, sub, keep_old=False,
-                     repeat_header=True, backup=True)
+                     repeat_header=True, backup=True, doc_kind=doc_kind)
     info.update({"path": out_path, "rows": len(new_rows),
                  "total": fmt_money(sub), "upper": rmb_upper(sub)})
     return info
 
 
 def generate(invoices, classify, out_dir: str, template: str,
-             by_invoice: bool = True, stamp_unknown: bool = False,
+             by_invoice: bool = False, stamp_unknown: bool = False,
              split_groups: bool = True, merge_detail: bool = False,
              label: str | None = None) -> dict:
     """
-    生成入库单 Word。返回:
-      {"out_dir","label","uncertain","groups":{组名: {...}}, "warnings":[...]}
-    split_groups=True 时按分类拆成【纵向】【横向】两份。
-    注意：拆分模式强制按商品行写入，保证纵向/横向金额与主界面逐项一致；
-    合并模式仍可按一张发票一行。
+    生成四份入库单 Word，分别对应主界面的四个小项目：
+      横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工
+    全部按商品行写入，不合并发票；每份金额与主界面相应分类一致。
+
+    by_invoice / split_groups / merge_detail 仅保留参数兼容，实际不再合并。
+    返回 {"groups": {四类: {...}}, "material_items", "service_items", ...}
     """
     if not invoices:
         raise RuntimeError("还没有提取到发票")
     if not template or not os.path.isfile(template):
         raise RuntimeError("找不到入库单模板：%s" % template)
-    if split_groups and not classify:
-        raise RuntimeError("分类规则未加载，无法拆分纵向/横向")
+    if not classify:
+        raise RuntimeError("分类规则未加载，无法生成四类入库单")
 
-    # 拆成两份时必须按商品行，否则一张混合票只能归到一个组，组金额会和主界面差一笔
-    if split_groups:
-        by_invoice = False
+    non_reimb = material_count = service_count = 0
+    for inv in invoices:
+        for it in annotate_invoice_items(inv, classify):
+            rm = effective_item_remark(it, classify)[0]
+            if rm == NON_REIMBURSABLE_REMARK:
+                non_reimb += 1
+            elif rm in MATERIAL_REMARKS:
+                material_count += 1
+            else:
+                service_count += 1
 
-    non_reimb = excluded_service = material_count = 0
-    if classify:
-        for inv in invoices:
-            for it in annotate_invoice_items(inv, classify):
-                rm = effective_item_remark(it, classify)[0]
-                if rm == NON_REIMBURSABLE_REMARK:
-                    non_reimb += 1
-                elif rm in MATERIAL_REMARKS:
-                    material_count += 1
-                else:
-                    excluded_service += 1
-    rows, _total, warns = build_rows(invoices, classify,
-                                     by_invoice=by_invoice,
-                                     merge_detail=merge_detail,
-                                     materials_only=True)
+    # 四类都必须按商品行；材料/测试各自归组，绝不把测试并进材料单
+    rows, _total, warns = build_rows(invoices, classify, by_invoice=False,
+                                     merge_detail=False, materials_only=False)
     if not rows:
-        if excluded_service:
-            raise RuntimeError("没有专用材料费可写入材料入库单；"
-                               "测试加工费/服务只统计，不写入材料入库单。")
         if non_reimb:
-            raise RuntimeError("勾选的发票全部是「无法报销」商品，材料入库单没有可写内容。")
-        raise RuntimeError("没有可写入材料入库单的专用材料")
+            raise RuntimeError("勾选的发票全部是「无法报销」商品，入库单没有可写内容。")
+        raise RuntimeError("没有可写入入库单的明细")
     label = label or batch_label(invoices)
     os.makedirs(out_dir, exist_ok=True)
 
     result = {"out_dir": out_dir, "label": label, "uncertain": 0,
               "non_reimbursable": non_reimb,
-              "excluded_service": excluded_service,
+              "excluded_service": 0,
               "material_items": material_count,
+              "service_items": service_count,
               "groups": {}, "warnings": list(warns), "template": template}
 
-    if not split_groups:
-        out_path = os.path.join(out_dir, "科研材料入库单_%s.docx" % label)
+    for idx, (key, doc_kind, pattern) in enumerate(FOUR_GROUPS):
+        grows = [r for r in rows if _group_index(r["remark"]) == idx]
+        out_path = os.path.join(out_dir, pattern % label)
         if os.path.abspath(out_path) == os.path.abspath(template):
             raise RuntimeError("输出文件与模板是同一个文件，请换一个输出目录")
-        info = _write_group(template, out_path, rows)
-        result["groups"]["全部"] = info
-        return result
-
-    groups = {LONG_GROUP: [], LATERAL_GROUP: []}
-    for r in rows:
-        rm = r["remark"]
-        grp = LONG_GROUP if rm in LONG_GROUP_REMARKS else LATERAL_GROUP
-        groups[grp].append(r)
-
-    for grp in (LONG_GROUP, LATERAL_GROUP):
-        grows = groups[grp]
-        if not grows:
-            result["groups"][grp] = None
-            continue
-        out_path = os.path.join(out_dir, "科研材料入库单_%s_%s.docx" % (grp, label))
-        if os.path.abspath(out_path) == os.path.abspath(template):
-            raise RuntimeError("输出文件与模板是同一个文件，请换一个输出目录")
-        info = _write_group(template, out_path, grows)
+        info = _write_group(template, out_path, grows, doc_kind=doc_kind)
+        info["key"] = key
+        info["doc_kind"] = doc_kind
         locks = lock_files(out_path)
         if locks:
             result["warnings"].append("%s 正被 WPS/Word 打开（%s），请先关闭，"
                                       "否则编辑器保存时会用旧内容覆盖回去"
                                       % (os.path.basename(out_path),
                                          "、".join(os.path.basename(x) for x in locks)))
-        result["groups"][grp] = info
+        result["groups"][key] = info
     return result
 
 

@@ -1446,7 +1446,7 @@ class App:
         if entity:
             extra.append("其中实体材料 ¥%s（已计入横向材料费）" % core.fmt_money(entity))
         if lat_test or long_test:
-            extra.append("测试加工费仅统计，不入材料入库单")
+            extra.append("测试加工费单独生成测试加工入库单")
         self.stat_extra.set("　".join(extra) if extra else ("全部已分类" if checked else ""))
         return s
 
@@ -1840,7 +1840,7 @@ class App:
         return True
 
     def export_word(self):
-        """把当前勾选的发票生成《浙江大学科研材料入库单》Word 文档。"""
+        """按主界面四类生成四份入库单：横向/纵向 × 专用材料/测试加工。"""
         invs = self._need_checked()
         if not invs:
             return
@@ -1853,30 +1853,27 @@ class App:
         s = self.s
 
         win = tk.Toplevel(self.root)
-        win.title("生成《科研材料入库单》Word")
+        win.title("生成四份入库单 Word")
         win.configure(bg=BG)
         win.transient(self.root)
-        win.geometry("%dx%d" % (int(760 * s), int(390 * s)))
-        win.minsize(int(680 * s), int(360 * s))
+        win.geometry("%dx%d" % (int(760 * s), int(360 * s)))
+        win.minsize(int(680 * s), int(330 * s))
         win.grab_set()
 
         body = tk.Frame(win, bg=BG)
         body.pack(fill="both", expand=True, padx=int(20 * s), pady=int(16 * s))
         body.columnconfigure(1, weight=1)
 
-        tk.Label(body, text="把当前勾选的 %d 张发票生成 Word 入库单" % len(invs),
+        tk.Label(body, text="把当前勾选的 %d 张发票生成四份入库单" % len(invs),
                  bg=BG, fg=INK, font=(FONT, 12, "bold")).grid(
             row=0, column=0, columnspan=3, sticky="w")
-        tk.Label(body, text="只处理「发票汇总」里打勾的发票；按模板逐行填写，覆盖前自动备份。\n"
-                           "只写入专用材料费（含实体材料和默认材料）；测试加工费/服务、无法报销\n"
-                           "不进入材料入库单。同票价外费用会跟随该票材料归类。",
+        tk.Label(body, text="横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工，各一份，对应主界面四个小项目。\n"
+                           "每个商品一行，不合并发票；无法报销商品剔除；同票价外费用跟随该票材料归类。",
                  bg=BG, fg=MUTED, font=(FONT, 9), justify="left").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(int(4 * s), int(14 * s)))
 
         tpl_var = tk.StringVar(value=tpl_default)
         out_var = tk.StringVar(value=out_default)
-        by_inv = tk.BooleanVar(value=False)
-        split = tk.BooleanVar(value=False)
 
         def label(r, text):
             tk.Label(body, text=text, bg=BG, fg=INK, font=(FONT, 9)).grid(
@@ -1907,33 +1904,15 @@ class App:
         ttk.Button(body, text="选择…", command=pick_out).grid(
             row=3, column=2, padx=(int(8 * s), 0))
 
-        label(4, "明细粒度")
-        gran = tk.Frame(body, bg=BG)
-        gran.grid(row=4, column=1, columnspan=2, sticky="w", padx=int(8 * s))
-        ttk.Radiobutton(gran, text="一张发票一行（多商品合并为「… 等N项」）",
-                        variable=by_inv, value=True).pack(side="left")
-        ttk.Radiobutton(gran, text="一个商品一行", variable=by_inv,
-                        value=False).pack(side="left", padx=int(18 * s))
-
-        label(5, "分类")
-        opts = tk.Frame(body, bg=BG)
-        opts.grid(row=5, column=1, columnspan=2, sticky="w", padx=int(8 * s), pady=int(2 * s))
-        ttk.Checkbutton(opts, text="勾选则按分类拆成「纵向」「横向」两份；默认合并成一份（合计与主界面材料合计一致）",
-                        variable=split).pack(anchor="w")
-        tk.Label(opts, text="默认一个商品一行；CNC/3D打印/亚克力等实物加工会各自独立成行。",
-                 bg=BG, fg=MUTED, font=(FONT, 8)).pack(anchor="w")
-        tk.Label(opts, text="拆分时自动按商品行写入，保证纵向/横向合计与主界面一致。",
-                 bg=BG, fg=MUTED, font=(FONT, 8)).pack(anchor="w", pady=(0, int(2 * s)))
-
         tk.Label(body, text="分类规则：%s" % (self.classify_path or "内置默认"),
                  bg=BG, fg=MUTED, font=(FONT, 8), anchor="w").grid(
-            row=6, column=0, columnspan=3, sticky="ew", pady=(int(12 * s), 0))
+            row=4, column=0, columnspan=3, sticky="ew", pady=(int(12 * s), 0))
 
         btns = tk.Frame(win, bg=BG)
         btns.pack(fill="x", padx=int(20 * s), pady=(0, int(16 * s)))
         ttk.Button(btns, text="取消", command=win.destroy).pack(
             side="right", padx=(int(6 * s), 0))
-        gen_btn = ttk.Button(btns, text="生成 Word", style="Primary.TButton")
+        gen_btn = ttk.Button(btns, text="生成四份 Word", style="Primary.TButton")
         gen_btn.pack(side="right")
 
         def do_generate():
@@ -1949,74 +1928,67 @@ class App:
             win.configure(cursor="watch")
             win.update_idletasks()
             try:
-                res = word_export.generate(
-                    invs, self.classify, out_dir, tpl,
-                    by_invoice=by_inv.get(),
-                    split_groups=split.get())
+                res = word_export.generate(invs, self.classify, out_dir, tpl)
             except Exception as e:                  # noqa: BLE001
                 gen_btn.state(["!disabled"])
                 win.configure(cursor="")
                 self._log("[×] 生成 Word 失败：%s" % e, "err")
                 messagebox.showerror(APP_TITLE, "生成失败：\n%s" % e, parent=win)
                 return
-            ui_material = sum(int(r.get("subtotal") or 0) for r in self.detail_rows
-                              if r.get("remark") in core.MATERIAL_REMARKS)
-            word_material = sum(core.to_cents(str(info["total"])) or 0
-                                for info in res["groups"].values() if info)
-            material_mismatch = ui_material != word_material
+
+            lat_mat, lat_test, long_mat, long_test, _nr, _uncat, _entity = self._group_totals()
+            ui_groups = {
+                "横向专用材料": lat_mat,
+                "纵向专用材料": long_mat,
+                "横向测试加工": lat_test,
+                "纵向测试加工": long_test,
+            }
             group_mismatch = []
-            if split.get():
-                lat_mat, _lat_test, long_mat, _long_test, _nr, _uncat, _entity = self._group_totals()
-                expect = {"横向": lat_mat, "纵向": long_mat}
-                for grp, info in res["groups"].items():
-                    if info and grp in expect:
-                        got = core.to_cents(str(info["total"])) or 0
-                        if got != expect[grp]:
-                            group_mismatch.append((grp, got, expect[grp]))
-            if material_mismatch:
-                self._log("[!] 材料合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
-                    core.fmt_money(ui_material), core.fmt_money(word_material)), "warn")
+            for grp, info in res["groups"].items():
+                got = core.to_cents(str(info["total"])) or 0
+                want = ui_groups.get(grp, 0)
+                if got != want:
+                    group_mismatch.append((grp, got, want))
+            ui_total = sum(ui_groups.values())
+            word_total = sum(core.to_cents(str(info["total"])) or 0
+                             for info in res["groups"].values() if info)
+            total_mismatch = ui_total != word_total
+            if total_mismatch:
+                self._log("[!] 四类合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
+                    core.fmt_money(ui_total), core.fmt_money(word_total)), "warn")
             for grp, got, want in group_mismatch:
-                self._log("[!] %s材料合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
+                self._log("[!] %s合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
                     grp, core.fmt_money(want), core.fmt_money(got)), "warn")
+
             gen_btn.state(["!disabled"])
             win.configure(cursor="")
             win.destroy()
             self.notebook.select(0)
 
             for grp, info in res["groups"].items():
-                if info:
-                    self._log("已生成 Word【%s】：%d 行，合计 %s 元%s → %s" % (
-                        grp, info["rows"], info["total"],
-                        "（内容无变化，未改动）" if info.get("unchanged") else "",
-                        info["path"]), "ok")
-                else:
-                    self._log("【%s】没有明细，未生成" % grp, "warn")
-            if res.get("excluded_service"):
-                self._log("[!] %d 项测试加工/服务/非实物未写入材料入库单" % res["excluded_service"], "warn")
+                self._log("已生成 Word【%s】：%d 行，合计 %s 元%s → %s" % (
+                    grp, info["rows"], info["total"],
+                    "（内容无变化，未改动）" if info.get("unchanged") else "",
+                    info["path"]), "ok" if info["rows"] else "info")
+            if res.get("service_items"):
+                self._log("测试加工 %d 项已写入对应测试加工入库单" % res["service_items"], "info")
             if res.get("non_reimbursable"):
-                self._log("[!] %d 项无法报销商品已从入库单剔除（按「无法报销」规则）"
+                self._log("[!] %d 项无法报销商品已从四份入库单剔除（按「无法报销」规则）"
                           % res["non_reimbursable"], "warn")
             for w in res["warnings"]:
                 self._log("[!] %s" % w, "warn")
 
-            lines = ["已生成入库单："]
+            lines = ["已生成四份入库单："]
             for grp, info in res["groups"].items():
-                if info:
-                    lines.append("· %s：%d 行，合计 ¥%s" % (grp, info["rows"], info["total"]))
-                else:
-                    lines.append("· %s：没有明细，未生成" % grp)
-            if res.get("excluded_service"):
-                lines.append("· 已排除测试加工/服务/非实物 %d 项（不入材料入库单）"
-                             % res["excluded_service"])
+                lines.append("· %s：%d 行，合计 ¥%s" % (grp, info["rows"], info["total"]))
             if res.get("non_reimbursable"):
                 lines.append("· 已剔除无法报销商品 %d 项（按「无法报销」规则）"
                              % res["non_reimbursable"])
-            if material_mismatch:
-                lines.append("⚠ 材料合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
-                             % (core.fmt_money(ui_material), core.fmt_money(word_material)))
+            if total_mismatch:
+                lines.append("⚠ 四类合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
+                             % (core.fmt_money(ui_total), core.fmt_money(word_total)))
             for grp, got, want in group_mismatch:
-                lines.append("⚠ %s材料合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
+                lines.append("⚠ %s合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
                              % (grp, core.fmt_money(want), core.fmt_money(got)))
             lines.append("")
             lines.append("输出目录：\n%s" % out_dir)
@@ -2357,9 +2329,8 @@ class App:
             "   ★「发票汇总」最左边的「选」列可以单击勾选/取消（顶部有全选、全不选、反选）；\n"
             "     只有勾选的发票才计入价税合计、商品明细、Excel/CSV/JSON 和入库单 Word。\n"
             "     工具栏可填开票起始日（只保留该日至今），默认按发票号码自动去重。\n"
-            "3. 点「生成入库单 Word…」生成《浙江大学科研材料入库单》（默认合并成一份、一个商品一行，\n"
-            "   合计与主界面材料合计一致；可勾选拆成「纵向」「横向」两份；CNC/3D打印/亚克力/定制等实物加工写入材料，\n"
-            "   云服务/技术服务/测试检测等无形服务不写入；同票价外费用跟随该票材料归类）。\n"
+            "3. 点「生成入库单 Word…」生成四份入库单：横向专用材料、纵向专用材料、横向测试加工、纵向测试加工；\n"
+            "   每个商品一行，不合并发票，四份金额分别对应主界面四个小项目；无法报销商品剔除。\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
             "   点「导出 纵向/横向 PDF…」按分类分别导出两个 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n\n"
@@ -2375,7 +2346,7 @@ class App:
             "· 开票日期填起始日后，只保留该日至今的发票；\n"
             "· 「分类」列按 分类规则.json 的关键词给出（纵向/横向 × 专用材料费/测试加工费）；\n"
             "  测试加工/服务：CNC/3D打印/亚克力/定制等有实物的加工 → 横向专用材料费；\n"
-            "  云服务/技术服务/测试检测等看不见实物的 → 横向测试加工费，只统计不入材料入库单；\n"
+            "  云服务/技术服务/测试检测等 → 横向测试加工费，写入单独的测试加工入库单；\n"
             "  空白商品：实物 → 实体材料；其他空白默认横向专用材料费；同票价外费用跟随该票材料；\n"
             "  型号/规格含 cnc加工件、3D打印、定制、亚克力等 → 横向专用材料费；\n\n"
             "分类规则 / 无法报销\n"
@@ -2552,8 +2523,8 @@ def selftest(args) -> int:
                             grp, info["rows"], info["total"], os.path.basename(info["path"])))
                     else:
                         log("WORD【%s】: 无明细, 未生成" % grp)
-                if wr.get("excluded_service"):
-                    log("WORD: %d 项测试加工/服务/非实物未写入材料入库单" % wr["excluded_service"])
+                if wr.get("service_items"):
+                    log("WORD: %d 项测试加工已写入单独测试加工入库单" % wr["service_items"])
             else:
                 log("WORD: 找不到模板 %s" % tpl)
         log("自检结果：✅ 通过")

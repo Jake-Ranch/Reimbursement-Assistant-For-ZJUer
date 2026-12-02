@@ -33,30 +33,30 @@ def test_blank_physical_falls_back_to_entity_material():
 
 def test_default_rule_order_and_categories():
     remarks = [r["备注"] for r in core.DEFAULT_CLASSIFY["规则"]]
-    assert remarks[:3] == ["无法报销", "横向专用材料费", "横向测试加工费"]
+    assert remarks[:3] == ["无法报销", "横向测试加工费", "横向专用材料费"]
     assert "横向专用材料费" in remarks
     assert "纵向专用材料费" in remarks
     nr = next(r for r in core.DEFAULT_CLASSIFY["规则"] if r["备注"] == "无法报销")
     assert "记录" in nr
 
 
-def test_physical_processing_is_material_cloud_service_is_test():
+def test_test_processing_is_horizontal():
     c = core.make_classifier(core.DEFAULT_CLASSIFY)
     for name in (
         "*现代服务*3D打印服务",
         "*塑料制品*亚克力制品",
         "*金属制品*cnc加工件",
+        "*生产生活服务*云服务费",
     ):
-        assert c(name)[0] == "横向专用材料费", name
-    assert c("*生产生活服务*云服务费")[0] == "横向测试加工费"
+        assert c(name)[0] == "横向测试加工费", name
     zx = next(r for r in core.DEFAULT_CLASSIFY["规则"] if r["备注"] == "纵向测试加工费")
     assert zx["关键词"] == []
 
 
-def test_spec_cnc_falls_back_to_horizontal_material():
+def test_spec_cnc_falls_back_to_horizontal_test():
     c = core.make_classifier(core.DEFAULT_CLASSIFY)
     assert core.effective_classify(
-        "*金属制品*其他金属制品", "件", c, "cnc加工件")[0] == "横向专用材料费"
+        "*金属制品*其他金属制品", "件", c, "cnc加工件")[0] == "横向测试加工费"
     assert core.effective_classify(
         "*金属制品*其他金属制品", "件", c, "")[0] == core.ENTITY_MATERIAL_REMARK
 
