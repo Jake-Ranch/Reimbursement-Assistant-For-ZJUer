@@ -480,6 +480,7 @@ class App:
         self.stat_split = tk.StringVar(value="不含税 ¥0.00　税额 ¥0.00")
         self.stat_notes = tk.StringVar(value="")
         self.stat_extra = tk.StringVar(value="")
+        self.stat_material = tk.StringVar(value="材料合计（进材料入库单） ¥0.00")
         tk.Label(row1, textvariable=self.stat_count, bg=CARD, fg=INK,
                  font=(FONT, 10, "bold")).pack(side="left", padx=(int(12 * s), int(14 * s)),
                                                pady=(int(6 * s), int(2 * s)))
@@ -497,8 +498,11 @@ class App:
         tk.Label(row3, textvariable=self.stat_long_groups, bg=CARD, fg=INK,
                  font=(FONT, 9, "bold")).pack(side="left", padx=int(12 * s),
                                               pady=(0, int(2 * s)))
+        tk.Label(row4, textvariable=self.stat_material, bg=CARD, fg=PRIMARY,
+                 font=(FONT, 9, "bold")).pack(side="left", padx=(int(12 * s), int(12 * s)),
+                                              pady=(0, int(5 * s)))
         tk.Label(row4, textvariable=self.stat_extra, bg=CARD, fg=ACCENT,
-                 font=(FONT, 8)).pack(side="left", padx=int(12 * s),
+                 font=(FONT, 8)).pack(side="left", padx=(0, int(12 * s)),
                                       pady=(0, int(5 * s)))
 
         # ---------- 状态栏（进度） ----------
@@ -1416,6 +1420,8 @@ class App:
         self.stat_count.set("发票 %d/%d 张 · 明细 %d 条"
                             % (len(checked), len(self.invoices), len(self.detail_rows)))
         self.stat_total.set("总费用（可报销） ¥%s" % core.fmt_money(total))
+        self.stat_material.set("材料合计（进材料入库单） ¥%s" % core.fmt_money(
+            lat_mat + long_mat))
         self.stat_lat_groups.set(
             "横向专用材料费 ¥%s　横向测试加工费 ¥%s"
             % (core.fmt_money(lat_mat), core.fmt_money(lat_test)))
@@ -1870,7 +1876,7 @@ class App:
         tpl_var = tk.StringVar(value=tpl_default)
         out_var = tk.StringVar(value=out_default)
         by_inv = tk.BooleanVar(value=True)
-        split = tk.BooleanVar(value=True)
+        split = tk.BooleanVar(value=False)
 
         def label(r, text):
             tk.Label(body, text=text, bg=BG, fg=INK, font=(FONT, 9)).grid(
@@ -1912,8 +1918,10 @@ class App:
         label(5, "分类")
         opts = tk.Frame(body, bg=BG)
         opts.grid(row=5, column=1, columnspan=2, sticky="w", padx=int(8 * s), pady=int(2 * s))
-        ttk.Checkbutton(opts, text="按分类规则拆成「纵向」「横向」两份（不勾 = 合并成一份）",
+        ttk.Checkbutton(opts, text="勾选则按分类拆成「纵向」「横向」两份；默认合并成一份（合计与主界面材料合计一致）",
                         variable=split).pack(anchor="w")
+        tk.Label(opts, text="拆分时自动按商品行写入，保证纵向/横向合计与主界面一致。",
+                 bg=BG, fg=MUTED, font=(FONT, 8)).pack(anchor="w", pady=(0, int(2 * s)))
 
         tk.Label(body, text="分类规则：%s" % (self.classify_path or "内置默认"),
                  bg=BG, fg=MUTED, font=(FONT, 8), anchor="w").grid(
@@ -1949,6 +1957,26 @@ class App:
                 self._log("[×] 生成 Word 失败：%s" % e, "err")
                 messagebox.showerror(APP_TITLE, "生成失败：\n%s" % e, parent=win)
                 return
+            ui_material = sum(int(r.get("subtotal") or 0) for r in self.detail_rows
+                              if r.get("remark") in core.MATERIAL_REMARKS)
+            word_material = sum(core.to_cents(str(info["total"])) or 0
+                                for info in res["groups"].values() if info)
+            material_mismatch = ui_material != word_material
+            group_mismatch = []
+            if split.get():
+                lat_mat, _lat_test, long_mat, _long_test, _nr, _uncat, _entity = self._group_totals()
+                expect = {"横向": lat_mat, "纵向": long_mat}
+                for grp, info in res["groups"].items():
+                    if info and grp in expect:
+                        got = core.to_cents(str(info["total"])) or 0
+                        if got != expect[grp]:
+                            group_mismatch.append((grp, got, expect[grp]))
+            if material_mismatch:
+                self._log("[!] 材料合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
+                    core.fmt_money(ui_material), core.fmt_money(word_material)), "warn")
+            for grp, got, want in group_mismatch:
+                self._log("[!] %s材料合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
+                    grp, core.fmt_money(want), core.fmt_money(got)), "warn")
             gen_btn.state(["!disabled"])
             win.configure(cursor="")
             win.destroy()
@@ -1982,6 +2010,12 @@ class App:
             if res.get("non_reimbursable"):
                 lines.append("· 已剔除无法报销商品 %d 项（按「无法报销」规则）"
                              % res["non_reimbursable"])
+            if material_mismatch:
+                lines.append("⚠ 材料合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
+                             % (core.fmt_money(ui_material), core.fmt_money(word_material)))
+            for grp, got, want in group_mismatch:
+                lines.append("⚠ %s材料合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
+                             % (grp, core.fmt_money(want), core.fmt_money(got)))
             lines.append("")
             lines.append("输出目录：\n%s" % out_dir)
             lines.append("")
@@ -2321,9 +2355,9 @@ class App:
             "   ★「发票汇总」最左边的「选」列可以单击勾选/取消（顶部有全选、全不选、反选）；\n"
             "     只有勾选的发票才计入价税合计、商品明细、Excel/CSV/JSON 和入库单 Word。\n"
             "     工具栏可填开票起始日（只保留该日至今），默认按发票号码自动去重。\n"
-            "3. 点「生成入库单 Word…」生成《浙江大学科研材料入库单》（默认拆成「纵向」「横向」两份，\n"
-            "   只写入专用材料费/实体材料；测试加工费/服务只统计，不写入材料入库单；\n"
-            "   同一张票的价外费用会跟随该票材料归类，一起写入材料入库单）。\n"
+            "3. 点「生成入库单 Word…」生成《浙江大学科研材料入库单》（默认合并成一份，合计与主界面材料合计一致；\n"
+            "   可勾选拆成「纵向」「横向」两份；只写入专用材料费/实体材料/默认材料，测试加工费/服务不写入；\n"
+            "   同票价外费用跟随该票材料归类）。\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
             "   点「导出 纵向/横向 PDF…」按分类分别导出两个 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n\n"

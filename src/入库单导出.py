@@ -571,6 +571,8 @@ def generate(invoices, classify, out_dir: str, template: str,
     生成入库单 Word。返回:
       {"out_dir","label","uncertain","groups":{组名: {...}}, "warnings":[...]}
     split_groups=True 时按分类拆成【纵向】【横向】两份。
+    注意：拆分模式强制按商品行写入，保证纵向/横向金额与主界面逐项一致；
+    合并模式仍可按一张发票一行。
     """
     if not invoices:
         raise RuntimeError("还没有提取到发票")
@@ -578,6 +580,10 @@ def generate(invoices, classify, out_dir: str, template: str,
         raise RuntimeError("找不到入库单模板：%s" % template)
     if split_groups and not classify:
         raise RuntimeError("分类规则未加载，无法拆分纵向/横向")
+
+    # 拆成两份时必须按商品行，否则一张混合票只能归到一个组，组金额会和主界面差一笔
+    if split_groups:
+        by_invoice = False
 
     non_reimb = excluded_service = material_count = 0
     if classify:

@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.1
+
+- Word 入库单 now defaults to a **single combined file** whose total equals the main window's `材料合计（进材料入库单）`.
+- When split into 纵向/横向, rows are forced to item level so each group total matches the main window categories (a mixed invoice can no longer shift money between groups).
+- Added an explicit material total to the main statistics bar.
+- Added a Word-vs-main reconciliation check and warning.
+
 ## 1.3.0
 
 - Removed the unclassified bucket: all items that do not match a rule now default to **横向专用材料费**.
