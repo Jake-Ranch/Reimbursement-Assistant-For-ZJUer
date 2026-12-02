@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.6.1
+
+- 3D-printing consumables such as 抛光液/光敏树脂/打印树脂/3D打印耗材/打印耗材 now classify as **横向专用材料费**, not 横向测试加工费.
+- This exception runs before the generic `3d打印` test-processing rule.
+
 ## 1.6.0
 
 - `.STEP` / `.STP` / `.IGS` / `.IGES` 3D custom files now classify as **横向测试加工费**, not material.

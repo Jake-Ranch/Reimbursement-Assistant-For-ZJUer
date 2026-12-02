@@ -52,6 +52,8 @@ def test_test_processing_is_horizontal():
         assert c(name)[0] == "横向测试加工费", name
     zx = next(r for r in core.DEFAULT_CLASSIFY["规则"] if r["备注"] == "纵向测试加工费")
     assert zx["关键词"] == []
+    assert core.effective_classify(
+        "*计算机配套产品*3D打印抛光液", "瓶", c)[0] == "横向专用材料费"
 
 
 def test_spec_cnc_falls_back_to_horizontal_test():

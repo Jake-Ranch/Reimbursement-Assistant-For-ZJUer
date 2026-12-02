@@ -174,10 +174,17 @@ _PHYSICAL_SPEC_KEYWORDS = (
     "cnc", "加工件", "3d打印", "三维打印", "定制", "亚克力",
     ".step", ".stp", ".igs", ".iges", "step文件", "stp文件",
 )
+# 这些是“3D打印”相关但本身是实体耗材，不是打印服务；必须先于测试加工规则
+_MATERIAL_EXCEPTIONS = ("抛光液", "光敏树脂", "打印树脂", "3d打印耗材", "打印耗材")
 
 
 def effective_classify(name, unit, classify, spec=""):
-    """分类规则结果 + 空白实物兜底（备注：实体材料）。"""
+    """分类规则结果 + 耗材例外 + 空白实物兜底（备注：实体材料）。"""
+    if classify:
+        nm = _norm_token(name)
+        for k in _MATERIAL_EXCEPTIONS:
+            if k in nm:
+                return "横向专用材料费", "耗材：" + k
     rm, kw = classify(name) if classify else ("", None)
     if rm:
         return rm, kw
@@ -252,6 +259,7 @@ DEFAULT_CLASSIFY = {
               "★ 一条都不命中时：若单位/品名判断为实物，备注写「实体材料」；其他空白默认「横向专用材料费」，"
               "系统不再保留未分类。规则顺序 = 优先级, 不要随意调换。"
               "★ CNC/3D打印/亚克力/定制/STEP/STP/IGS/IGES 3D定制文件等测试加工费统一归「横向测试加工费」，只统计；"
+              "但抛光液、光敏树脂、打印耗材等实体耗材归「横向专用材料费」。"
               "测试加工费单独生成测试加工入库单，不并进材料入库单；"
               "★「无法报销」规则必须放在最前面，命中后不会进入入库单，只会进无法报销列表。"),
     "默认备注": "",
