@@ -494,6 +494,52 @@ def _merge_invoice(inv: dict, index: int, classify, merge_detail: bool = False) 
     }
 
 
+def build_invoice_category_rows(invoices: list, classify=None) -> tuple:
+    """一张发票 × 一类 = 一行；发票按开票日期排序，与合并 PDF 顺序一致。
+
+    金额取该发票在该类的明细合计，数量固定 1；不按商品逐条拆行。
+    """
+    rows, warnings = [], []
+    group_remarks = ["横向专用材料费", "纵向专用材料费",
+                     "横向测试加工费", "纵向测试加工费"]
+    ordered = sorted(invoices, key=lambda inv: (
+        str(inv.get("date") or "9999-99-99"),
+        str(inv.get("invoice_no") or "")))
+    for inv in ordered:
+        items = annotate_invoice_items(inv, classify)
+        buckets = [[] for _ in FOUR_GROUPS]
+        for it in items:
+            rm, _kw = effective_item_remark(it, classify) if classify else ("", None)
+            if rm == NON_REIMBURSABLE_REMARK:
+                continue
+            buckets[_group_index(rm)].append(it)
+        for idx, its in enumerate(buckets):
+            if not its:
+                continue
+            first = its[0]
+            amount = sum(int(it.get("amount_c") or 0) for it in its)
+            tax = sum(int(it.get("tax_c") or 0) for it in its)
+            sub = sum(int(it.get("subtotal_c") or 0) for it in its)
+            rows.append({
+                "index": len(rows) + 1,
+                "name": _clean_name(first.get("name") or ""),
+                "spec": first.get("spec") or "",
+                "unit": first.get("unit") or "",
+                "qty": "1",
+                "amount": fmt_money(amount),
+                "tax": fmt_money(tax),
+                "subtotal": fmt_money(sub),
+                "remark": group_remarks[idx],
+                "_inv": inv.get("invoice_no"),
+                "_seller": inv.get("seller"),
+                "_date": inv.get("date"),
+                "_file": inv.get("file"),
+                "_cls_mixed": [], "_cls_matched": "发票汇总",
+                "_amount_c": amount, "_tax_c": tax, "_subtotal_c": sub,
+            })
+    return rows, warnings
+
+
 def build_rows(invoices: list, classify=None, by_invoice: bool = True,
                merge_detail: bool = False, materials_only: bool = True) -> tuple:
     """把发票明细摊平成入库单行。返回 (rows, total_cents, warnings)。
@@ -635,9 +681,8 @@ def generate(invoices, classify, out_dir: str, template: str,
             else:
                 service_count += 1
 
-    # 四类都必须按商品行；材料/测试各自归组，绝不把测试并进材料单
-    rows, _total, warns = build_rows(invoices, classify, by_invoice=False,
-                                     merge_detail=False, materials_only=False)
+    # 一张发票 × 一类一行；金额取该票该类的明细合计，数量固定 1
+    rows, warns = build_invoice_category_rows(invoices, classify)
     if not rows:
         if non_reimb:
             raise RuntimeError("勾选的发票全部是「无法报销」商品，入库单没有可写内容。")
@@ -652,15 +697,13 @@ def generate(invoices, classify, out_dir: str, template: str,
               "service_items": service_count,
               "groups": {}, "warnings": list(warns), "template": template}
 
-    for idx, (key, doc_kind, pattern) in enumerate(FOUR_GROUPS):
+    for idx, (key, _doc_kind, pattern) in enumerate(FOUR_GROUPS):
         grows = [r for r in rows if _group_index(r["remark"]) == idx]
         out_path = os.path.join(out_dir, pattern % label)
         if os.path.abspath(out_path) == os.path.abspath(template):
             raise RuntimeError("输出文件与模板是同一个文件，请换一个输出目录")
-        info = _write_group(template, out_path, grows, doc_kind=doc_kind,
-                            doc_title=key + "入库单")
+        info = _write_group(template, out_path, grows, doc_kind="material")
         info["key"] = key
-        info["doc_kind"] = doc_kind
         locks = lock_files(out_path)
         if locks:
             result["warnings"].append("%s 正被 WPS/Word 打开（%s），请先关闭，"

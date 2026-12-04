@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.7.0
+
+- Word stock sheets now use **one row per invoice per category**, not one row per item. Same-category items on one invoice are merged; quantity is fixed at 1; amount is the category subtotal.
+- Invoice/category rows are sorted by invoice date ascending, matching the merged PDF order.
+- Restored the original official document title `浙江大学科研材料入库单（财务记账联）` for all four sheets; only the file names use the four category names.
+- No more per-screw/per-item rows.
+
 ## 1.6.2
 
 - Word output files and document titles now use the exact four category names:
