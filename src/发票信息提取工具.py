@@ -2083,6 +2083,7 @@ class App:
 
     def _split_pdf_groups(self, invs):
         """按四类拆发票：同一张票可同时进入多个类别的合并 PDF。"""
+        invs, _removed_dups = core.dedup_invoices(invs)
         groups = {k: [] for k in PDF_GROUP_KEYS}
         skipped, mixed, warnings = [], [], []
         for inv in invs:

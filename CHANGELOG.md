@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.1
+
+- Word generation deduplicates invoices internally, so the same invoice read from the original PDF and the merged PDF produces exactly one row per category.
+- Merged-PDF generation also deduplicates before splitting into four categories.
+
 ## 1.7.0
 
 - Word stock sheets now use **one row per invoice per category**, not one row per item. Same-category items on one invoice are merged; quantity is fixed at 1; amount is the category subtotal.

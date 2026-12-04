@@ -35,7 +35,7 @@ from docx.text.run import Run
 
 from 发票提取核心 import (NON_REIMBURSABLE_REMARK, ENTITY_MATERIAL_REMARK,
                           annotate_invoice_items, effective_item_remark,
-                          is_summary_item, fmt_money, rmb_upper)
+                          is_summary_item, fmt_money, rmb_upper, dedup_invoices)
 
 # 分类备注 → 进哪一份
 LONG_GROUP_REMARKS = {"纵向专用材料费", "纵向测试加工费"}
@@ -665,6 +665,10 @@ def generate(invoices, classify, out_dir: str, template: str,
     """
     if not invoices:
         raise RuntimeError("还没有提取到发票")
+    # 同一张票在原始文件和合并 PDF 里会重复出现；入库单只按发票张数写一行
+    invoices, _removed_dups = dedup_invoices(invoices)
+    if not invoices:
+        raise RuntimeError("去重后没有可写入入库单的发票")
     if not template or not os.path.isfile(template):
         raise RuntimeError("找不到入库单模板：%s" % template)
     if not classify:
