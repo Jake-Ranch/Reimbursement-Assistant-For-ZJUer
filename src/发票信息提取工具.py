@@ -16,7 +16,7 @@
     │ 每张发票一行：号码/日期/商品名称/金额/来源 │ 每个商品一行 │ 过程信息 │
     └───────────┘ └────────────┘ └───────────┘
     共 N 张发票 / M 条明细 / 价税合计 ¥xxx
-    [复制表格] [导出 Excel] [导出 CSV] [四类合并 PDF] [导出分类规则] [打开 PDF]
+    [复制表格] [导出 Excel] [导出 CSV] [四类合并 PDF] [500以上 PDF] [导出分类规则] [打开 PDF]
 
 · 支持把 PDF 直接拖进窗口；
 · 支持一个 PDF 里合并了多张发票（逐页识别）；
@@ -524,6 +524,9 @@ class App:
         self.btn_pdf = ttk.Button(bottom, text="导出 四类合并 PDF…  Ctrl+P", command=self.export_pdf)
         self.btn_pdf.pack(side="left", padx=(int(8 * s), 0))
         self.btn_pdf.state(["disabled"])
+        self.btn_pdf500 = ttk.Button(bottom, text="导出500以上 PDF", command=self.export_pdf_500)
+        self.btn_pdf500.pack(side="left", padx=(int(8 * s), 0))
+        self.btn_pdf500.state(["disabled"])
         self.btn_rules = ttk.Button(bottom, text="导出分类规则 xlsx…", command=self.export_rules_xlsx)
         self.btn_rules.pack(side="left", padx=(int(8 * s), 0))
         self.btn_excel = ttk.Button(bottom, text="导出 Excel", command=self.export_xlsx)
@@ -602,6 +605,7 @@ class App:
         m_file.add_command(label="导出 CSV…", command=self.export_csv)
         m_file.add_command(label="导出 JSON…", command=self.export_json)
         m_file.add_command(label="导出 四类合并 发票 PDF…", accelerator="Ctrl+P", command=self.export_pdf)
+        m_file.add_command(label="导出 500以上 发票 PDF…", command=self.export_pdf_500)
         m_file.add_command(label="导出分类规则 xlsx…", command=self.export_rules_xlsx)
         m_file.add_separator()
         m_file.add_command(label="退出", command=self.on_close)
@@ -1605,13 +1609,13 @@ class App:
                 "· 是扫描件/图片（没有文字层）\n"
                 "· 不是发票（如账单、报销单）\n"
                 "· 版式暂不支持（详情看「运行日志」）")
-        for b in (self.btn_word, self.btn_pdf, self.btn_excel, self.btn_csv, self.btn_json, self.btn_copy):
+        for b in (self.btn_word, self.btn_pdf, self.btn_pdf500, self.btn_excel, self.btn_csv, self.btn_json, self.btn_copy):
             b.state(["!disabled"] if self._checked_invoices() else ["disabled"])
         self.btn_open.state(["!disabled"] if self.files else ["disabled"])
         self.notebook.select(0 if self.invoices else 2)
 
     def _enable_actions(self, has_data: bool):
-        for b in (self.btn_word, self.btn_pdf, self.btn_excel,
+        for b in (self.btn_word, self.btn_pdf, self.btn_pdf500, self.btn_excel,
                   self.btn_csv, self.btn_json, self.btn_copy):
             b.state(["!disabled"] if has_data else ["disabled"])
         self.btn_open.state(["!disabled"] if self.files else ["disabled"])
@@ -2198,6 +2202,66 @@ class App:
         if messagebox.askyesno(APP_TITLE, "\n".join(lines) + "\n\n现在打开输出文件夹吗？"):
             open_path(out_dir)
 
+    def export_pdf_500(self):
+        """把勾选发票中价税合计 >= 500 元的整张发票合并成一个 PDF。"""
+        invs = self._need_checked()
+        if not invs:
+            return
+        invs, _removed_dups = core.dedup_invoices(invs)
+        big = [x for x in invs if core.invoice_amount(x) >= 50000]
+        if not big:
+            messagebox.showinfo(
+                APP_TITLE,
+                "当前勾选发票中没有 500 元以上（含 500 元）的发票。")
+            return
+        big.sort(key=lambda x: (str(x.get("date") or "9999-99-99"),
+                                str(x.get("invoice_no") or "")))
+        out_dir = os.path.join(self._batch_dir(), "打印用PDF")
+        try:
+            os.makedirs(out_dir, exist_ok=True)
+        except Exception as e:                      # noqa: BLE001
+            messagebox.showerror(APP_TITLE, "无法创建输出文件夹：\n%s\n\n%s" % (out_dir, e))
+            return
+        stamp = time.strftime("%Y%m%d_%H%M%S")
+        path = self._unique_pdf_path(out_dir, "500以上", stamp)
+        self._set_status("正在合并 500 元以上发票…")
+        self.root.update_idletasks()
+        try:
+            res = core.merge_invoices_pdf(big, path)
+        except Exception as e:                      # noqa: BLE001
+            self._set_status("合并 500 元以上发票失败")
+            self._log("[×] 合并 500 元以上发票失败：%s" % e, "err")
+            messagebox.showerror(APP_TITLE, "合并 500 元以上发票失败：\n%s" % e)
+            return
+        total = sum(core.invoice_amount(x) for x in big)
+        self._log("已合并 500 元以上发票：%d 张 / %d 页 / 合计 %s 元 → %s" % (
+            res["invoices"], res["pages"], core.fmt_money(total), path), "ok")
+        if res.get("missing"):
+            self._log("[!] 500 元以上 PDF 跳过源文件缺失：%s" %
+                      "；".join(res["missing"]), "warn")
+        if res.get("duplicate_pages"):
+            self._log("[!] 500 元以上 PDF 跳过重复页 %d 页" %
+                      res["duplicate_pages"], "warn")
+        lines = [
+            "已合并 500 元以上（含 500 元）发票：",
+            "共 %d 张 / %d 页，价税合计 ¥%s" % (
+                res["invoices"], res["pages"], core.fmt_money(total)),
+            "",
+        ]
+        for x in big:
+            lines.append("· %s  %s  ¥%s" % (
+                x.get("invoice_no") or "(无号码)",
+                x.get("date") or "",
+                core.fmt_money(core.invoice_amount(x))))
+        lines.append("")
+        lines.append("输出文件：\n%s" % path)
+        lines.append("")
+        lines.append("现在打开输出文件夹吗？")
+        self._set_status("已导出 500 元以上发票 PDF：%d 张 / %d 页" % (
+            res["invoices"], res["pages"]))
+        if messagebox.askyesno(APP_TITLE, "\n".join(lines)):
+            open_path(out_dir)
+
     def export_rules_xlsx(self):
         """把当前分类规则（含「无法报销」关键词）覆盖写入固定规则表。"""
         try:
@@ -2323,7 +2387,8 @@ class App:
             "   一张发票同一类只写一行，数量统一 1，金额取该类明细合计；按开票日期排序，和合并 PDF 一致；无法报销商品剔除。\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
-            "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n\n"
+            "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n"
+            "   点「导出500以上 PDF」把勾选发票中价税合计 ≥500 元的整张发票合并成一个 PDF。\n\n"
             "   点「导出分类规则 xlsx…」把当前规则（含无法报销关键词）覆盖写入同一个规则表。\n\n"
             "小技巧\n"
             "------------------------------\n"

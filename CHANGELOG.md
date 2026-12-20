@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.0
+
+- Added an `导出500以上 PDF` button and menu item.
+- It merges checked invoices whose **价税合计 ≥ 500 元（含500）** into one PDF, sorted by invoice date.
+- Existing four-category PDF export remains unchanged.
+
 ## 1.7.1
 
 - Word generation deduplicates invoices internally, so the same invoice read from the original PDF and the merged PDF produces exactly one row per category.
