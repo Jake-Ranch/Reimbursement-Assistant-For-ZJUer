@@ -528,7 +528,7 @@ def invoice_group_index(inv: dict, classify):
 
 
 def build_invoice_category_rows(invoices: list, classify=None,
-                                sort_by: str = "date_asc") -> tuple:
+                                sort_by: str = "amount_asc") -> tuple:
     """一张发票一行，整张票只归一个类别；不把一张发票拆到两个入库单。
 
     类别 = 该发票金额最大的类别；金额相同取第一项所在类别。
@@ -706,7 +706,7 @@ def _write_group(template: str, out_path: str, rows: list,
 def generate(invoices, classify, out_dir: str, template: str,
              by_invoice: bool = False, stamp_unknown: bool = False,
              split_groups: bool = True, merge_detail: bool = False,
-             label: str | None = None, sort_by: str = "date_asc") -> dict:
+             label: str | None = None, sort_by: str = "amount_asc") -> dict:
     """
     生成四份入库单 Word，分别对应主界面的四个小项目：
       横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工

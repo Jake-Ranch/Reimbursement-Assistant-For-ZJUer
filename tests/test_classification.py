@@ -62,6 +62,24 @@ def test_low_price_defaults_horizontal_except_core():
         assert core.effective_classify(name, "", c, "", sub)[0] == "纵向专用材料费", name
 
 
+def test_default_word_sort_is_amount_ascending():
+    import 入库单导出 as word
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+
+    def inv(no, date, total):
+        return {
+            "invoice_no": no, "date": date, "seller": "测试", "file": "x.pdf",
+            "buyer": "浙江大学", "total": total,
+            "items": [{"name": "*金属制品*螺丝", "spec": "", "unit": "件",
+                       "qty": 1, "amount_c": total, "tax_c": 0,
+                       "subtotal_c": total}],
+        }
+
+    rows, _warns = word.build_invoice_category_rows(
+        [inv("A", "2026-01-02", 50000), inv("B", "2026-01-01", 10000)], c)
+    assert [r["_subtotal_c"] for r in rows] == [10000, 50000]
+
+
 def test_invoice_is_not_split_across_sheets():
     import 入库单导出 as word
     c = core.make_classifier(core.DEFAULT_CLASSIFY)

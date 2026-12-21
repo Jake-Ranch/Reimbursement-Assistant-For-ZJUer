@@ -1910,12 +1910,12 @@ class App:
         ttk.Button(body, text="选择…", command=pick_out).grid(
             row=3, column=2, padx=(int(8 * s), 0))
 
-        sort_var = tk.StringVar(value="开票日期 从早到晚")
+        sort_var = tk.StringVar(value="金额 从小到大")
         sort_map = {
-            "开票日期 从早到晚": "date_asc",
-            "开票日期 从晚到早": "date_desc",
             "金额 从小到大": "amount_asc",
             "金额 从大到小": "amount_desc",
+            "开票日期 从早到晚": "date_asc",
+            "开票日期 从晚到早": "date_desc",
         }
         label(4, "排序")
         ttk.Combobox(body, textvariable=sort_var, values=list(sort_map),
@@ -1949,7 +1949,7 @@ class App:
             win.configure(cursor="watch")
             win.update_idletasks()
             try:
-                sort_key = sort_map.get(sort_var.get(), "date_asc")
+                sort_key = sort_map.get(sort_var.get(), "amount_asc")
                 res = word_export.generate(invs, self.classify, out_dir, tpl,
                                            sort_by=sort_key)
             except Exception as e:                  # noqa: BLE001
@@ -2392,7 +2392,7 @@ class App:
             "     工具栏可填开票起始日（只保留该日至今），默认按发票号码自动去重。\n"
             "3. 点「生成入库单 Word…」生成四份入库单：横向专用材料、纵向专用材料、横向测试加工、纵向测试加工；\n"
             "   一张发票只写一行、整张票不拆开，数量统一 1，金额直接取发票右下角价税合计、税额留空；跨类整张归金额最大的类别；\n"
-            "   导出时可选择开票日期正序/倒序、金额小到大/大到小；\n"
+            "   导出时可选择开票日期正序/倒序、金额小到大/大到小；默认金额从小到大；\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
             "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n"

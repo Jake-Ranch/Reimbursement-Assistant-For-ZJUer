@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.15.0
+
+- Word stock-sheet export now defaults to **金额 从小到大** (amount ascending), not invoice-date order.
+- Date ascending/descending and amount descending remain selectable; merged PDFs still use invoice-date order.
+
 ## 1.14.0
 
 - Fasteners (螺丝/螺钉/螺栓/螺柱/螺母/铜柱/垫片/垫圈/弹簧/卡簧等) now always go **横向专用材料费**, regardless of price; the 20.80 screw no longer falls into vertical.
