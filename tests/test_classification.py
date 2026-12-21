@@ -57,6 +57,8 @@ def test_invoice_is_not_split_across_sheets():
     assert len(rows) == 1
     assert rows[0]["remark"] == "纵向专用材料费"
     assert rows[0]["_subtotal_c"] == 27800
+    assert rows[0]["_amount_c"] == 27800
+    assert rows[0]["tax"] == ""
 
 
 def test_test_processing_is_horizontal():

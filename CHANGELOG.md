@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11.0
+
+- Word stock-sheet row amount now comes directly from the invoice's bottom-right 价税合计, never from summing item lines.
+- The 金额 column carries that total; 税额 is left blank; 金额小计 equals the same total.
+- This applies together with the no-split rule: one invoice = one row in one category.
+- Updated regression tests and docs.
+
 ## 1.10.0
 
 - **One invoice is never split across stock sheets or merged PDFs.** An invoice spanning categories is kept whole and assigned to the category with the largest subtotal (tie: first item's category).

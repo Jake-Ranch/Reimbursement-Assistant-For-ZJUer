@@ -556,25 +556,27 @@ def build_invoice_category_rows(invoices: list, classify=None,
         if not items:
             continue
         first = items[0]
-        amount = sum(int(it.get("amount_c") or 0) for it in items)
-        tax = sum(int(it.get("tax_c") or 0) for it in items)
-        sub = sum(int(it.get("subtotal_c") or 0) for it in items)
+        total_c = inv.get("total")
+        if total_c is None:
+            total_c = sum(int(it.get("subtotal_c") or 0) for it in items)
+        total_c = int(total_c or 0)
         rows.append({
             "index": len(rows) + 1,
             "name": _clean_name(first.get("name") or ""),
             "spec": first.get("spec") or "",
             "unit": first.get("unit") or "",
             "qty": "1",
-            "amount": fmt_money(amount),
-            "tax": fmt_money(tax),
-            "subtotal": fmt_money(sub),
+            # 直接取发票右下角“价税合计”，不按商品行拆算；税额列留空
+            "amount": fmt_money(total_c),
+            "tax": "",
+            "subtotal": fmt_money(total_c),
             "remark": group_remarks[idx],
             "_inv": inv.get("invoice_no"),
             "_seller": inv.get("seller"),
             "_date": inv.get("date"),
             "_file": inv.get("file"),
             "_cls_mixed": [], "_cls_matched": "发票汇总",
-            "_amount_c": amount, "_tax_c": tax, "_subtotal_c": sub,
+            "_amount_c": total_c, "_tax_c": 0, "_subtotal_c": total_c,
         })
     def _date_key(r):
         return (str(r.get("_date") or "9999-99-99"), str(r.get("_inv") or ""))
