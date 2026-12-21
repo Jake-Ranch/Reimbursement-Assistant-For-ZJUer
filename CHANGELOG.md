@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.13.0
+
+- Added low-price preference: vertical material items with subtotal below 20 yuan default to horizontal material, with core vertical exceptions (motors/steppers, bearings, belts, gears, development boards, ICs, sensors, adapter boards, switch-mode power supplies).
+- In the current batch, 59 low-price vertical items moved to horizontal; 14 core low-price items stayed vertical (sum 139.08).
+- Classification is applied consistently to the main window, Word sheets, and PDF grouping.
+
 ## 1.12.0
 
 - Added broad **电子配套件** classification: wires/cables (including 软排线), connectors/terminals/headers, plugs/sockets, XT30/XT60/JST, FPC/FFC, switches/buttons/relays → **横向专用材料费**.

@@ -191,10 +191,19 @@ _HORIZONTAL_PART_KEYWORDS = (
     "开关", "按钮", "按键", "船型", "微动", "拨动", "翘板", "钮子", "继电器",
     "xt30", "xt60", "jst", "awg",
 )
+# 价格很低时一般不可能是核心纵向件；但这些核心词仍保留纵向
+_LOW_PRICE_CENTS = 2000
+_STRONG_VERTICAL_KEYWORDS = (
+    "开发板", "开发模块", "电路板", "pcb", "转接板", "扩展板", "驱动板", "驱动器",
+    "单片机", "芯片", "集成电路", "传感器", "开关电源", "电源模块", "电子模块",
+    "电机", "马达", "舵机", "步进", "减速机", "减速器", "齿轮", "同步带", "同步轮",
+    "轴承", "联轴器", "丝杆", "导轨", "滑块", "皮带轮", "铝型材", "车架", "底盘",
+    "支架", "机械件",
+)
 
 
-def effective_classify(name, unit, classify, spec=""):
-    """分类规则结果 + 耗材例外 + 空白实物兜底（备注：实体材料）。"""
+def effective_classify(name, unit, classify, spec="", subtotal_c=None):
+    """分类规则结果 + 耗材例外 + 大类优先 + 低价偏好 + 空白实物兜底。"""
     if classify:
         nm = _norm_token(name)
         for k in _MATERIAL_EXCEPTIONS:
@@ -210,6 +219,15 @@ def effective_classify(name, unit, classify, spec=""):
         for k in _HORIZONTAL_PART_KEYWORDS:
             if k in nm:
                 return "横向专用材料费", "线材/接插件/开关：" + k
+        # 低于 20 元的纵向材料，默认先看横向；核心纵向件（电机/轴承/开发板等）保留纵向
+        if rm == "纵向专用材料费" and subtotal_c is not None:
+            try:
+                low = 0 < int(subtotal_c) < _LOW_PRICE_CENTS
+            except (TypeError, ValueError):
+                low = False
+            if low and not is_invoice_charge(name) and not any(
+                    k in nm for k in _STRONG_VERTICAL_KEYWORDS):
+                return "横向专用材料费", "低价横向：" + str(int(subtotal_c))
     if rm:
         return rm, kw
     sp = _norm_token(spec)
@@ -239,7 +257,7 @@ def annotate_invoice_items(inv: dict, classify):
     for it in items:
         rm, kw = effective_classify(
             it.get("name") or "", it.get("unit") or "",
-            classify, it.get("spec") or "")
+            classify, it.get("spec") or "", it.get("subtotal_c"))
         base.append((it, rm, kw))
     vertical = sum(int(it.get("subtotal_c") or 0) for it, rm, _kw in base
                    if rm == "纵向专用材料费")
@@ -268,7 +286,7 @@ def effective_item_remark(item: dict, classify):
     """先按商品分类；随票附费跟随材料；其余空白默认横向材料。"""
     rm, kw = effective_classify(
         item.get("name") or "", item.get("unit") or "",
-        classify, item.get("spec") or "")
+        classify, item.get("spec") or "", item.get("subtotal_c"))
     if rm:
         return rm, kw
     if item.get("_follow_remark"):
@@ -287,6 +305,7 @@ DEFAULT_CLASSIFY = {
               "★ CNC/3D打印/亚克力/定制/STEP/STP/IGS/IGES 3D定制文件等测试加工费统一归「横向测试加工费」，只统计；"
               "但抛光液、光敏树脂、打印耗材等实体耗材归「横向专用材料费」。"
               "测试加工费单独生成测试加工入库单，不并进材料入库单；"
+              "★ 低价偏好：单项价税合计低于20元的纵向材料，默认转横向；但电机/步进/轴承/同步带/同步轮/齿轮/开发板/集成电路/传感器/转接板/开关电源等核心纵向件保留纵向。"
               "★「无法报销」规则必须放在最前面，命中后不会进入入库单，只会进无法报销列表。"),
     "默认备注": "",
     "规则": [

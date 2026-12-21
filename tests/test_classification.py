@@ -40,6 +40,24 @@ def test_default_rule_order_and_categories():
     assert "记录" in nr
 
 
+def test_low_price_defaults_horizontal_except_core():
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+    assert core.effective_classify(
+        "*金属制品*304不锈钢螺丝", "个", c, "", 527)[0] == "横向专用材料费"
+    assert core.effective_classify(
+        "*金属制品*铜柱", "个", c, "", 527)[0] == "横向专用材料费"
+    assert core.effective_classify(
+        "*电子元件*电子元器件", "个", c, "", 242)[0] == "横向专用材料费"
+    for name, sub in (
+        ("*电动机*42步进电机", 1773),
+        ("*齿轮*同步带", 596),
+        ("*轴承*轴承", 701),
+        ("*电子元件*开发板", 1890),
+        ("*电子元件*VL53L0X传感器模块", 649),
+    ):
+        assert core.effective_classify(name, "", c, "", sub)[0] == "纵向专用材料费", name
+
+
 def test_invoice_is_not_split_across_sheets():
     import 入库单导出 as word
     c = core.make_classifier(core.DEFAULT_CLASSIFY)
