@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0
+
+- Both merged-PDF buttons now open a sort dialog; default is **金额 从小到大**, matching Word.
+- Sort choices: amount ascending/descending, invoice date ascending/descending.
+- Applies to four-category merged PDFs and the 500+ merged PDF.
+
 ## 1.15.0
 
 - Word stock-sheet export now defaults to **金额 从小到大** (amount ascending), not invoice-date order.

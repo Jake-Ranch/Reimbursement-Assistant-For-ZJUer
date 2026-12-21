@@ -22,7 +22,7 @@
 · 支持一个 PDF 里合并了多张发票（逐页识别）；
 · 同一发票号码自动只保留一张（可取消勾选，重复的标红）；
 · 开票日期填起始日，只保留该日至今的发票；留空=全部；
-· 勾选后可按四类分别合并成四个 PDF，按开票日期排序，输出到 PDF 所在文件夹；
+· 勾选后可按四类分别合并成四个 PDF，按所选顺序（默认金额从小到大）排序，输出到 PDF 所在文件夹；
 · 「无法报销」商品（手机/手机膜/鼠标等）不进库单、自动锁定；关键词维护在规则表；
 · 未勾选发票可记录为无法报销关键词，直接追加到「无法报销」规则，下次自动锁定不勾选；
 · 明细表/汇总表右键商品可「列入无法报销并锁定」或「删除无法报销关键词」，自动追加/删除关键词、锁定/解锁发票，并自动更新规则表 xlsx；
@@ -61,6 +61,12 @@ except Exception:                                   # noqa: BLE001
     _HAS_DND = False
 
 PDF_GROUP_KEYS = ("横向专用材料", "纵向专用材料", "横向测试加工", "纵向测试加工")
+SORT_OPTIONS = {
+    "金额 从小到大": "amount_asc",
+    "金额 从大到小": "amount_desc",
+    "开票日期 从早到晚": "date_asc",
+    "开票日期 从晚到早": "date_desc",
+}
 APP_TITLE = "发票信息提取"
 APP_SUB = "PDF 发票 → 结构化信息（号码 / 日期 / 购销方 / 明细 / 价税合计）"
 FONT = "Microsoft YaHei UI"
@@ -524,7 +530,7 @@ class App:
         self.btn_pdf = ttk.Button(bottom, text="导出 四类合并 PDF…  Ctrl+P", command=self.export_pdf)
         self.btn_pdf.pack(side="left", padx=(int(8 * s), 0))
         self.btn_pdf.state(["disabled"])
-        self.btn_pdf500 = ttk.Button(bottom, text="导出500以上 PDF", command=self.export_pdf_500)
+        self.btn_pdf500 = ttk.Button(bottom, text="导出500以上 PDF…", command=self.export_pdf_500)
         self.btn_pdf500.pack(side="left", padx=(int(8 * s), 0))
         self.btn_pdf500.state(["disabled"])
         self.btn_rules = ttk.Button(bottom, text="导出分类规则 xlsx…", command=self.export_rules_xlsx)
@@ -1874,7 +1880,7 @@ class App:
             row=0, column=0, columnspan=3, sticky="w")
         tk.Label(body, text="横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工，各一份，对应主界面四个小项目。\n"
                            "一张发票只写一行、整张票不拆开，数量统一 1，金额直接取发票右下角价税合计、税额留空；\n"
-                           "跨类发票整张归入金额最大的类别；四份入库单都按下面选择的顺序排序；合并 PDF 仍按开票日期排序。",
+                           "跨类发票整张归入金额最大的类别；四份入库单都按下面选择的顺序排序；合并 PDF 也默认金额从小到大。",
                  bg=BG, fg=MUTED, font=(FONT, 9), justify="left").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(int(4 * s), int(14 * s)))
 
@@ -1911,12 +1917,7 @@ class App:
             row=3, column=2, padx=(int(8 * s), 0))
 
         sort_var = tk.StringVar(value="金额 从小到大")
-        sort_map = {
-            "金额 从小到大": "amount_asc",
-            "金额 从大到小": "amount_desc",
-            "开票日期 从早到晚": "date_asc",
-            "开票日期 从晚到早": "date_desc",
-        }
+        sort_map = SORT_OPTIONS
         label(4, "排序")
         ttk.Combobox(body, textvariable=sort_var, values=list(sort_map),
                      state="readonly").grid(
@@ -2092,7 +2093,75 @@ class App:
         self._log("已导出 JSON：%s" % path, "ok")
         self._set_status("已导出：%s" % os.path.basename(path))
 
-    def _split_pdf_groups(self, invs):
+    @staticmethod
+    def _sort_label(sort_by: str) -> str:
+        for label, key in SORT_OPTIONS.items():
+            if key == sort_by:
+                return label
+        return "金额 从小到大"
+
+    @staticmethod
+    def _sort_invoices(invs, sort_by: str = "amount_asc"):
+        def date_key(x):
+            return (str(x.get("date") or "9999-99-99"),
+                    str(x.get("invoice_no") or ""))
+
+        if sort_by == "date_desc":
+            return sorted(invs, key=date_key, reverse=True)
+        if sort_by == "date_asc":
+            return sorted(invs, key=date_key)
+        if sort_by == "amount_desc":
+            return sorted(invs, key=lambda x: (-core.invoice_amount(x),) + date_key(x))
+        return sorted(invs, key=lambda x: (core.invoice_amount(x),) + date_key(x))
+
+    def _ask_pdf_sort(self, title: str, message: str):
+        """弹出合并 PDF 排序选择框；默认金额从小到大。取消返回 None。"""
+        s = self.s
+        win = tk.Toplevel(self.root)
+        win.title(title)
+        win.configure(bg=BG)
+        win.transient(self.root)
+        win.geometry("%dx%d" % (int(520 * s), int(220 * s)))
+        win.minsize(int(460 * s), int(200 * s))
+        win.grab_set()
+
+        body = tk.Frame(win, bg=BG)
+        body.pack(fill="both", expand=True, padx=int(18 * s), pady=int(16 * s))
+        tk.Label(body, text=message, bg=BG, fg=INK, font=(FONT, 10),
+                 justify="left", anchor="w").pack(fill="x")
+        var = tk.StringVar(value="金额 从小到大")
+        tk.Label(body, text="排序", bg=BG, fg=INK, font=(FONT, 9)).pack(
+            anchor="w", pady=(int(12 * s), int(3 * s)))
+        ttk.Combobox(body, textvariable=var, values=list(SORT_OPTIONS),
+                     state="readonly").pack(fill="x")
+        result = {"sort_by": None}
+
+        def ok():
+            result["sort_by"] = SORT_OPTIONS.get(var.get(), "amount_asc")
+            win.destroy()
+
+        btns = tk.Frame(win, bg=BG)
+        btns.pack(fill="x", padx=int(18 * s), pady=(0, int(14 * s)))
+        ttk.Button(btns, text="取消", command=win.destroy).pack(
+            side="right", padx=(int(6 * s), 0))
+        ttk.Button(btns, text="导出 PDF", style="Primary.TButton",
+                   command=ok).pack(side="right")
+        win.bind("<Return>", lambda e: ok())
+        win.bind("<Escape>", lambda e: win.destroy())
+        win.update_idletasks()
+        try:
+            px, py = self.root.winfo_rootx(), self.root.winfo_rooty()
+            pw, ph = self.root.winfo_width(), self.root.winfo_height()
+            ww, wh = win.winfo_width(), win.winfo_height()
+            win.geometry("+%d+%d" % (px + max(0, (pw - ww) // 2),
+                                     py + max(0, (ph - wh) // 2)))
+        except Exception:                           # noqa: BLE001
+            pass
+        win.focus_force()
+        self.root.wait_window(win)
+        return result["sort_by"]
+
+    def _split_pdf_groups(self, invs, sort_by: str = "amount_asc"):
         """按四类拆发票；一张发票只归一个类别，整张票不拆开。"""
         invs, _removed_dups = core.dedup_invoices(invs)
         groups = {k: [] for k in PDF_GROUP_KEYS}
@@ -2115,9 +2184,8 @@ class App:
             groups[key].append(inv)
             if len(present) > 1:
                 mixed.append((inv, [PDF_GROUP_KEYS[i] for i in present]))
-        for g in groups.values():
-            g.sort(key=lambda x: (str(x.get("date") or "9999-99-99"),
-                                  str(x.get("invoice_no") or "")))
+        for k in list(groups):
+            groups[k] = self._sort_invoices(groups[k], sort_by)
         return groups, skipped, mixed, warnings
 
     @staticmethod
@@ -2131,11 +2199,17 @@ class App:
         return path
 
     def export_pdf(self):
-        """按主界面四类分别合并发票 PDF，按开票日期排序。"""
+        """按主界面四类分别合并发票 PDF，按弹窗所选排序（默认金额从小到大）。"""
         invs = self._need_checked()
         if not invs:
             return
-        groups, skipped, mixed, split_warns = self._split_pdf_groups(invs)
+        sort_by = self._ask_pdf_sort(
+            "导出四类合并 PDF",
+            "选择四类合并发票 PDF 的排序方式；默认金额从小到大。")
+        if not sort_by:
+            return
+        groups, skipped, mixed, split_warns = self._split_pdf_groups(
+            invs, sort_by=sort_by)
         if not any(groups.values()):
             messagebox.showinfo(
                 APP_TITLE,
@@ -2150,7 +2224,9 @@ class App:
             return
         stamp = time.strftime("%Y%m%d_%H%M%S")
         results, errors = [], []
-        self._set_status("正在按开票日期合并四类发票…")
+        sort_label = self._sort_label(sort_by)
+        self._log("合并 PDF 排序：%s" % sort_label, "info")
+        self._set_status("正在按%s合并四类发票…" % sort_label)
         self.root.update_idletasks()
         for label in PDF_GROUP_KEYS:
             items = groups[label]
@@ -2189,7 +2265,7 @@ class App:
         for w in split_warns:
             self._log("[!] " + w, "warn")
 
-        lines = ["已按开票日期从早到晚合并四类发票："]
+        lines = ["已按%s合并四类发票：" % sort_label]
         for res in results:
             lines.append("· %s：%d 张，%d 页\n  %s" % (
                 res["label"], res["invoices"], res["pages"], res["path"]))
@@ -2221,8 +2297,13 @@ class App:
                 APP_TITLE,
                 "当前勾选发票中没有 500 元以上（含 500 元）的发票。")
             return
-        big.sort(key=lambda x: (str(x.get("date") or "9999-99-99"),
-                                str(x.get("invoice_no") or "")))
+        sort_by = self._ask_pdf_sort(
+            "导出500以上 PDF",
+            "选择 500 元以上发票合并 PDF 的排序方式；默认金额从小到大。")
+        if not sort_by:
+            return
+        sort_label = self._sort_label(sort_by)
+        big = self._sort_invoices(big, sort_by)
         out_dir = os.path.join(self._batch_dir(), "打印用PDF")
         try:
             os.makedirs(out_dir, exist_ok=True)
@@ -2231,7 +2312,8 @@ class App:
             return
         stamp = time.strftime("%Y%m%d_%H%M%S")
         path = self._unique_pdf_path(out_dir, "500以上", stamp)
-        self._set_status("正在合并 500 元以上发票…")
+        self._log("500以上 PDF 排序：%s" % sort_label, "info")
+        self._set_status("正在按%s合并 500 元以上发票…" % sort_label)
         self.root.update_idletasks()
         try:
             res = core.merge_invoices_pdf(big, path)
@@ -2250,7 +2332,7 @@ class App:
             self._log("[!] 500 元以上 PDF 跳过重复页 %d 页" %
                       res["duplicate_pages"], "warn")
         lines = [
-            "已合并 500 元以上（含 500 元）发票：",
+            "已按%s合并 500 元以上（含 500 元）发票：" % sort_label,
             "共 %d 张 / %d 页，价税合计 ¥%s" % (
                 res["invoices"], res["pages"], core.fmt_money(total)),
             "",
@@ -2395,8 +2477,8 @@ class App:
             "   导出时可选择开票日期正序/倒序、金额小到大/大到小；默认金额从小到大；\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
-            "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n"
-            "   点「导出500以上 PDF」把勾选发票中价税合计 ≥500 元的整张发票合并成一个 PDF。\n\n"
+            "   点「导出 四类合并 PDF…」按四类分别导出 PDF（弹窗选排序，默认金额从小到大；输出到 PDF 所在文件夹\\打印用PDF）。\n"
+            "   点「导出500以上 PDF…」把勾选发票中价税合计 ≥500 元的整张发票合并成一个 PDF（同样默认金额从小到大）。\n\n"
             "   点「导出分类规则 xlsx…」把当前规则（含无法报销关键词）覆盖写入同一个规则表。\n\n"
             "小技巧\n"
             "------------------------------\n"
