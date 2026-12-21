@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.0
+
+- Added broad **电子配套件** classification: wires/cables (including 软排线), connectors/terminals/headers, plugs/sockets, XT30/XT60/JST, FPC/FFC, switches/buttons/relays → **横向专用材料费**.
+- Added **核心板卡优先**: 开发板/开关电源/转接板/电路板/PCB/传感器 etc. stay **纵向专用材料费** even when their names mention 排针/排线/开关.
+- Classification is no longer limited to literal “电线”; these are family keywords with core-board exceptions.
+- Added regression tests.
+
 ## 1.11.0
 
 - Word stock-sheet row amount now comes directly from the invoice's bottom-right 价税合计, never from summing item lines.

@@ -61,6 +61,29 @@ def test_invoice_is_not_split_across_sheets():
     assert rows[0]["tax"] == ""
 
 
+def test_wire_connector_switch_families():
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+    for name in (
+        "*电子元件*软排线",
+        "*电力电子元器件*XT30U-M公头16AWG10CM",
+        "*电子元件*开关",
+        "*电子元件*小船型开关船形电源开关",
+        "*电力电子元器件*微动开关",
+        "*电子元件*连接器",
+        "*电子元件*连接线",
+        "*电子元件*杜邦线",
+        "*电子元件*FPC排线",
+    ):
+        assert core.effective_classify(name, "", c)[0] == "横向专用材料费", name
+    for name in (
+        "*电子元件*开发板",
+        "*电工仪器仪表*开关电源",
+        "*电子元件*FPC转接板0.5mm软排线",
+        "*电子元件*ASRPRO2.0语音识别开发板（排针）",
+    ):
+        assert core.effective_classify(name, "", c)[0] == "纵向专用材料费", name
+
+
 def test_test_processing_is_horizontal():
     c = core.make_classifier(core.DEFAULT_CLASSIFY)
     for name in (
