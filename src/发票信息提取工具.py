@@ -1396,18 +1396,16 @@ class App:
         return tags
 
     def _group_totals(self):
-        """按明细备注拆四类：横向/纵向 × 专用材料费/测试加工费。"""
+        """四类统计与入库单同口径：一张发票只归入金额最大的类别。"""
         lat_mat = lat_test = long_mat = long_test = 0
         nr = uncat = entity = 0
-        for r in self.detail_rows:
+        unique, _ = core.dedup_invoices(self._checked_invoices())
+        rows, _warns = word_export.build_invoice_category_rows(unique, self.classify)
+        for r in rows:
             rm = r.get("remark") or ""
-            sub = int(r.get("subtotal") or 0)
-            if rm == core.NON_REIMBURSABLE_REMARK:
-                nr += sub
-            elif rm in ("横向专用材料费", core.ENTITY_MATERIAL_REMARK):
+            sub = int(r.get("_subtotal_c") or 0)
+            if rm == "横向专用材料费":
                 lat_mat += sub
-                if rm == core.ENTITY_MATERIAL_REMARK:
-                    entity += sub
             elif rm == "横向测试加工费":
                 lat_test += sub
             elif rm == "纵向专用材料费":
@@ -1415,8 +1413,14 @@ class App:
             elif rm == "纵向测试加工费":
                 long_test += sub
             else:
-                # 兜底：任何未识别备注都按默认横向专用材料费，不留下“未分类”
                 lat_mat += sub
+        for r in self.detail_rows:
+            rm = r.get("remark") or ""
+            sub = int(r.get("subtotal") or 0)
+            if rm == core.NON_REIMBURSABLE_REMARK:
+                nr += sub
+            elif rm == core.ENTITY_MATERIAL_REMARK:
+                entity += sub
         return lat_mat, lat_test, long_mat, long_test, nr, uncat, entity
 
     def _update_stats(self, checked):
@@ -1450,6 +1454,11 @@ class App:
         locked = sum(1 for inv in self.invoices if inv.get("_locked"))
         if locked:
             notes.append("锁定 %d 张" % locked)
+        unique, _ = core.dedup_invoices(self._checked_invoices())
+        mixed = sum(1 for inv in unique
+                    if len(word_export.invoice_group_indexes(inv, self.classify)) > 1)
+        if mixed:
+            notes.append("跨类发票 %d 张整票归类" % mixed)
         self.stat_notes.set("　".join(notes))
         extra = []
         if nr:

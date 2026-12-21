@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.17.0
+
+- Aligned the main-window four-category totals with Word/PDF: mixed-category invoices are kept whole and counted under the category with the largest subtotal.
+- The detail table still shows original item-level categories; a note shows how many mixed invoices were grouped whole.
+- Eliminates the former 64.00 difference between the main window and stock sheets while retaining the no-split rule.
+
 ## 1.16.0
 
 - Both merged-PDF buttons now open a sort dialog; default is **金额 从小到大**, matching Word.
