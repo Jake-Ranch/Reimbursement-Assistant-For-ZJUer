@@ -48,6 +48,10 @@ def test_low_price_defaults_horizontal_except_core():
         "*金属制品*铜柱", "个", c, "", 527)[0] == "横向专用材料费"
     assert core.effective_classify(
         "*电子元件*电子元器件", "个", c, "", 242)[0] == "横向专用材料费"
+    assert core.effective_classify(
+        "*金属制品*螺丝", "套", c, "", 2080)[0] == "横向专用材料费"
+    assert core.effective_classify(
+        "*电子元件*电子模块", "个", c, "CH340C串口线", 632)[0] == "横向专用材料费"
     for name, sub in (
         ("*电动机*42步进电机", 1773),
         ("*齿轮*同步带", 596),
@@ -129,7 +133,7 @@ def test_spec_cnc_falls_back_to_horizontal_test():
 def test_invoice_charge_follows_same_invoice_material():
     c = core.make_classifier(core.DEFAULT_CLASSIFY)
     inv = {"items": [
-        {"name": "*金属制品*304不锈钢螺丝", "spec": "", "unit": "件",
+        {"name": "*其他电气设备*开发板", "spec": "", "unit": "个",
          "subtotal_c": 10000, "amount_c": 10000, "tax_c": 0},
         {"name": "*集成电路*价外费用", "spec": "", "unit": "个",
          "subtotal_c": 260, "amount_c": 257, "tax_c": 3},

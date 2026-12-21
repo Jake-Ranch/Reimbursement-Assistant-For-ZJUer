@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.14.0
+
+- Fasteners (螺丝/螺钉/螺栓/螺柱/螺母/铜柱/垫片/垫圈/弹簧/卡簧等) now always go **横向专用材料费**, regardless of price; the 20.80 screw no longer falls into vertical.
+- Horizontal part matching now also checks the **spec** field: `电子模块` with spec `CH340C串口线` is recognized as a cable and goes horizontal.
+- Added `串口线` as a wire family keyword.
+- Core devices (development boards, motors, bearings, belts, sensors, switch-mode power supplies, etc.) remain vertical.
+
 ## 1.13.0
 
 - Added low-price preference: vertical material items with subtotal below 20 yuan default to horizontal material, with core vertical exceptions (motors/steppers, bearings, belts, gears, development boards, ICs, sensors, adapter boards, switch-mode power supplies).
