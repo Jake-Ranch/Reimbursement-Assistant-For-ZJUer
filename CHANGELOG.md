@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.10.0
+
+- **One invoice is never split across stock sheets or merged PDFs.** An invoice spanning categories is kept whole and assigned to the category with the largest subtotal (tie: first item's category).
+- Word row amount = whole invoice total (non-non-reimbursable items), quantity 1.
+- The main window remains item-level; total of the four sheets still matches the main reimbursable total, though mixed invoices can make per-category sums differ.
+- Added a regression test for the 214.00 development board + 64.00 camera invoice.
+
 ## 1.9.0
 
 - Word export dialog now offers four sort choices: 开票日期从早到晚 / 从晚到早 / 金额从小到大 / 金额从大到小.

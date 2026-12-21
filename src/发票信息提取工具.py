@@ -1873,8 +1873,8 @@ class App:
                  bg=BG, fg=INK, font=(FONT, 12, "bold")).grid(
             row=0, column=0, columnspan=3, sticky="w")
         tk.Label(body, text="横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工，各一份，对应主界面四个小项目。\n"
-                           "一张发票在同一类里只写一行，数量统一 1，金额取该票该类明细合计；\n"
-                           "四份入库单都按下面选择的顺序排序；合并 PDF 仍按开票日期排序。",
+                           "一张发票只写一行、整张票不拆开，数量统一 1，金额取整张发票合计；\n"
+                           "跨类发票整张归入金额最大的类别；四份入库单都按下面选择的顺序排序；合并 PDF 仍按开票日期排序。",
                  bg=BG, fg=MUTED, font=(FONT, 9), justify="left").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(int(4 * s), int(14 * s)))
 
@@ -1960,28 +1960,16 @@ class App:
                 return
 
             lat_mat, lat_test, long_mat, long_test, _nr, _uncat, _entity = self._group_totals()
-            ui_groups = {
-                "横向专用材料": lat_mat,
-                "纵向专用材料": long_mat,
-                "横向测试加工": lat_test,
-                "纵向测试加工": long_test,
-            }
-            group_mismatch = []
-            for grp, info in res["groups"].items():
-                got = core.to_cents(str(info["total"])) or 0
-                want = ui_groups.get(grp, 0)
-                if got != want:
-                    group_mismatch.append((grp, got, want))
-            ui_total = sum(ui_groups.values())
+            ui_total = lat_mat + lat_test + long_mat + long_test
             word_total = sum(core.to_cents(str(info["total"])) or 0
                              for info in res["groups"].values() if info)
             total_mismatch = ui_total != word_total
             if total_mismatch:
                 self._log("[!] 四类合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
                     core.fmt_money(ui_total), core.fmt_money(word_total)), "warn")
-            for grp, got, want in group_mismatch:
-                self._log("[!] %s合计不一致：主界面 ¥%s / 入库单 ¥%s" % (
-                    grp, core.fmt_money(want), core.fmt_money(got)), "warn")
+            if res.get("mixed_invoices"):
+                self._log("混合发票 %d 张：整张按金额最大的类别归入，未拆单" %
+                          res["mixed_invoices"], "info")
 
             gen_btn.state(["!disabled"])
             win.configure(cursor="")
@@ -2009,12 +1997,12 @@ class App:
             if res.get("non_reimbursable"):
                 lines.append("· 已剔除无法报销商品 %d 项（按「无法报销」规则）"
                              % res["non_reimbursable"])
+            if res.get("mixed_invoices"):
+                lines.append("· 混合发票 %d 张：整张按金额最大的类别归入，不拆单"
+                             % res["mixed_invoices"])
             if total_mismatch:
                 lines.append("⚠ 四类合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
                              % (core.fmt_money(ui_total), core.fmt_money(word_total)))
-            for grp, got, want in group_mismatch:
-                lines.append("⚠ %s合计不一致：主界面 ¥%s / 入库单 ¥%s，请把这份日志发给我。"
-                             % (grp, core.fmt_money(want), core.fmt_money(got)))
             lines.append("")
             lines.append("输出目录：\n%s" % out_dir)
             lines.append("")
@@ -2105,28 +2093,28 @@ class App:
         self._set_status("已导出：%s" % os.path.basename(path))
 
     def _split_pdf_groups(self, invs):
-        """按四类拆发票：同一张票可同时进入多个类别的合并 PDF。"""
+        """按四类拆发票；一张发票只归一个类别，整张票不拆开。"""
         invs, _removed_dups = core.dedup_invoices(invs)
         groups = {k: [] for k in PDF_GROUP_KEYS}
         skipped, mixed, warnings = [], [], []
         for inv in invs:
-            cats, has_nr = set(), False
+            has_nr = False
             for it in word_export.annotate_invoice_items(inv, self.classify):
                 rm, _kw = word_export.effective_item_remark(it, self.classify)
                 if rm == core.NON_REIMBURSABLE_REMARK:
                     has_nr = True
-                else:
-                    cats.add(PDF_GROUP_KEYS[word_export._group_index(rm)])
             if has_nr:
                 warnings.append("%s 含无法报销商品，PDF 仍含整张发票" %
                                 (inv.get("invoice_no") or inv.get("file") or ""))
-            if not cats:
+            present = word_export.invoice_group_indexes(inv, self.classify)
+            if not present:
                 skipped.append(inv)
                 continue
-            for c in cats:
-                groups[c].append(inv)
-            if len(cats) > 1:
-                mixed.append((inv, sorted(cats)))
+            idx = word_export.invoice_group_index(inv, self.classify)
+            key = PDF_GROUP_KEYS[idx]
+            groups[key].append(inv)
+            if len(present) > 1:
+                mixed.append((inv, [PDF_GROUP_KEYS[i] for i in present]))
         for g in groups.values():
             g.sort(key=lambda x: (str(x.get("date") or "9999-99-99"),
                                   str(x.get("invoice_no") or "")))
@@ -2403,7 +2391,8 @@ class App:
             "     只有勾选的发票才计入价税合计、商品明细、Excel/CSV/JSON 和入库单 Word。\n"
             "     工具栏可填开票起始日（只保留该日至今），默认按发票号码自动去重。\n"
             "3. 点「生成入库单 Word…」生成四份入库单：横向专用材料、纵向专用材料、横向测试加工、纵向测试加工；\n"
-            "   一张发票同一类只写一行，数量统一 1，金额取该类明细合计；导出时可选择开票日期正序/倒序、金额小到大/大到小；\n"
+            "   一张发票只写一行、整张票不拆开，数量统一 1，金额取整张发票合计；跨类整张归金额最大的类别；\n"
+            "   导出时可选择开票日期正序/倒序、金额小到大/大到小；\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
             "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n"

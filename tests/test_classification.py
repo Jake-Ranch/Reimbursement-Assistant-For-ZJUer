@@ -40,6 +40,25 @@ def test_default_rule_order_and_categories():
     assert "记录" in nr
 
 
+def test_invoice_is_not_split_across_sheets():
+    import 入库单导出 as word
+    c = core.make_classifier(core.DEFAULT_CLASSIFY)
+    inv = {
+        "invoice_no": "TEST-MIXED", "date": "2026-11-26", "seller": "测试",
+        "file": "test.pdf", "buyer": "浙江大学", "total": 27800,
+        "items": [
+            {"name": "*其他电气设备*开发板", "spec": "", "unit": "个", "qty": 1,
+             "amount_c": 18938, "tax_c": 2462, "subtotal_c": 21400},
+            {"name": "*计算机外部设备*摄像头模组", "spec": "JP200W93", "unit": "个",
+             "qty": 1, "amount_c": 5664, "tax_c": 736, "subtotal_c": 6400},
+        ],
+    }
+    rows, _warns = word.build_invoice_category_rows([inv], c)
+    assert len(rows) == 1
+    assert rows[0]["remark"] == "纵向专用材料费"
+    assert rows[0]["_subtotal_c"] == 27800
+
+
 def test_test_processing_is_horizontal():
     c = core.make_classifier(core.DEFAULT_CLASSIFY)
     for name in (

@@ -494,10 +494,45 @@ def _merge_invoice(inv: dict, index: int, classify, merge_detail: bool = False) 
     }
 
 
+def _invoice_group_stats(inv: dict, classify):
+    sums = [0, 0, 0, 0]
+    present, first = [], None
+    for it in annotate_invoice_items(inv, classify):
+        rm, _kw = effective_item_remark(it, classify) if classify else ("", None)
+        if rm == NON_REIMBURSABLE_REMARK:
+            continue
+        idx = _group_index(rm)
+        if first is None:
+            first = idx
+        if idx not in present:
+            present.append(idx)
+        sums[idx] += int(it.get("subtotal_c") or 0)
+    return sums, present, first
+
+
+def invoice_group_indexes(inv: dict, classify) -> list:
+    """这张票涉及哪几类（按主界面四个分类）。"""
+    return _invoice_group_stats(inv, classify)[1]
+
+
+def invoice_group_index(inv: dict, classify):
+    """整张发票只归一个类别：金额最大的类；金额相同则取第一项所在类。"""
+    sums, present, first = _invoice_group_stats(inv, classify)
+    if not present:
+        return None
+    best = max(present, key=lambda i: sums[i])
+    tied = [i for i in present if sums[i] == sums[best]]
+    if len(tied) > 1 and first in tied:
+        return first
+    return best
+
+
 def build_invoice_category_rows(invoices: list, classify=None,
                                 sort_by: str = "date_asc") -> tuple:
-    """一张发票 × 一类 = 一行；金额取该发票在该类明细合计，数量固定 1。
+    """一张发票一行，整张票只归一个类别；不把一张发票拆到两个入库单。
 
+    类别 = 该发票金额最大的类别；金额相同取第一项所在类别。
+    金额取整张发票非无法报销明细的合计，数量固定 1。
     sort_by:
       date_asc / date_desc   按开票日期（同一日期按发票号）
       amount_asc / amount_desc  按本行金额小计（同一金额按日期、发票号）
@@ -509,37 +544,38 @@ def build_invoice_category_rows(invoices: list, classify=None,
         str(inv.get("date") or "9999-99-99"),
         str(inv.get("invoice_no") or "")))
     for inv in ordered:
-        items = annotate_invoice_items(inv, classify)
-        buckets = [[] for _ in FOUR_GROUPS]
-        for it in items:
+        idx = invoice_group_index(inv, classify)
+        if idx is None:
+            continue
+        items = []
+        for it in annotate_invoice_items(inv, classify):
             rm, _kw = effective_item_remark(it, classify) if classify else ("", None)
             if rm == NON_REIMBURSABLE_REMARK:
                 continue
-            buckets[_group_index(rm)].append(it)
-        for idx, its in enumerate(buckets):
-            if not its:
-                continue
-            first = its[0]
-            amount = sum(int(it.get("amount_c") or 0) for it in its)
-            tax = sum(int(it.get("tax_c") or 0) for it in its)
-            sub = sum(int(it.get("subtotal_c") or 0) for it in its)
-            rows.append({
-                "index": len(rows) + 1,
-                "name": _clean_name(first.get("name") or ""),
-                "spec": first.get("spec") or "",
-                "unit": first.get("unit") or "",
-                "qty": "1",
-                "amount": fmt_money(amount),
-                "tax": fmt_money(tax),
-                "subtotal": fmt_money(sub),
-                "remark": group_remarks[idx],
-                "_inv": inv.get("invoice_no"),
-                "_seller": inv.get("seller"),
-                "_date": inv.get("date"),
-                "_file": inv.get("file"),
-                "_cls_mixed": [], "_cls_matched": "发票汇总",
-                "_amount_c": amount, "_tax_c": tax, "_subtotal_c": sub,
-            })
+            items.append(it)
+        if not items:
+            continue
+        first = items[0]
+        amount = sum(int(it.get("amount_c") or 0) for it in items)
+        tax = sum(int(it.get("tax_c") or 0) for it in items)
+        sub = sum(int(it.get("subtotal_c") or 0) for it in items)
+        rows.append({
+            "index": len(rows) + 1,
+            "name": _clean_name(first.get("name") or ""),
+            "spec": first.get("spec") or "",
+            "unit": first.get("unit") or "",
+            "qty": "1",
+            "amount": fmt_money(amount),
+            "tax": fmt_money(tax),
+            "subtotal": fmt_money(sub),
+            "remark": group_remarks[idx],
+            "_inv": inv.get("invoice_no"),
+            "_seller": inv.get("seller"),
+            "_date": inv.get("date"),
+            "_file": inv.get("file"),
+            "_cls_mixed": [], "_cls_matched": "发票汇总",
+            "_amount_c": amount, "_tax_c": tax, "_subtotal_c": sub,
+        })
     def _date_key(r):
         return (str(r.get("_date") or "9999-99-99"), str(r.get("_inv") or ""))
 
@@ -672,7 +708,7 @@ def generate(invoices, classify, out_dir: str, template: str,
     """
     生成四份入库单 Word，分别对应主界面的四个小项目：
       横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工
-    全部按商品行写入，不合并发票；每份金额与主界面相应分类一致。
+    一张发票一行，整张票不拆；跨类发票归入金额最大的类别。
 
     by_invoice / split_groups / merge_detail 仅保留参数兼容，实际不再合并。
     返回 {"groups": {四类: {...}}, "material_items", "service_items", ...}
@@ -688,8 +724,10 @@ def generate(invoices, classify, out_dir: str, template: str,
     if not classify:
         raise RuntimeError("分类规则未加载，无法生成四类入库单")
 
-    non_reimb = material_count = service_count = 0
+    non_reimb = material_count = service_count = mixed_count = 0
     for inv in invoices:
+        if len(invoice_group_indexes(inv, classify)) > 1:
+            mixed_count += 1
         for it in annotate_invoice_items(inv, classify):
             rm = effective_item_remark(it, classify)[0]
             if rm == NON_REIMBURSABLE_REMARK:
@@ -699,7 +737,7 @@ def generate(invoices, classify, out_dir: str, template: str,
             else:
                 service_count += 1
 
-    # 一张发票 × 一类一行；金额取该票该类的明细合计，数量固定 1
+    # 一张发票一行，整张票只归一个类别；数量固定 1，金额取整张票合计
     rows, warns = build_invoice_category_rows(invoices, classify, sort_by=sort_by)
     if not rows:
         if non_reimb:
@@ -713,6 +751,7 @@ def generate(invoices, classify, out_dir: str, template: str,
               "excluded_service": 0,
               "material_items": material_count,
               "service_items": service_count,
+              "mixed_invoices": mixed_count,
               "sort_by": sort_by,
               "groups": {}, "warnings": list(warns), "template": template}
 
