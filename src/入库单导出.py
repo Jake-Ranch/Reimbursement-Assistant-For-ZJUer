@@ -494,10 +494,13 @@ def _merge_invoice(inv: dict, index: int, classify, merge_detail: bool = False) 
     }
 
 
-def build_invoice_category_rows(invoices: list, classify=None) -> tuple:
-    """一张发票 × 一类 = 一行；发票按开票日期排序，与合并 PDF 顺序一致。
+def build_invoice_category_rows(invoices: list, classify=None,
+                                sort_by: str = "date_asc") -> tuple:
+    """一张发票 × 一类 = 一行；金额取该发票在该类明细合计，数量固定 1。
 
-    金额取该发票在该类的明细合计，数量固定 1；不按商品逐条拆行。
+    sort_by:
+      date_asc / date_desc   按开票日期（同一日期按发票号）
+      amount_asc / amount_desc  按本行金额小计（同一金额按日期、发票号）
     """
     rows, warnings = [], []
     group_remarks = ["横向专用材料费", "纵向专用材料费",
@@ -537,6 +540,17 @@ def build_invoice_category_rows(invoices: list, classify=None) -> tuple:
                 "_cls_mixed": [], "_cls_matched": "发票汇总",
                 "_amount_c": amount, "_tax_c": tax, "_subtotal_c": sub,
             })
+    def _date_key(r):
+        return (str(r.get("_date") or "9999-99-99"), str(r.get("_inv") or ""))
+
+    if sort_by == "date_desc":
+        rows.sort(key=_date_key, reverse=True)
+    elif sort_by == "amount_asc":
+        rows.sort(key=lambda r: (int(r.get("_subtotal_c") or 0),) + _date_key(r))
+    elif sort_by == "amount_desc":
+        rows.sort(key=lambda r: (-int(r.get("_subtotal_c") or 0),) + _date_key(r))
+    else:
+        rows.sort(key=_date_key)
     return rows, warnings
 
 
@@ -654,7 +668,7 @@ def _write_group(template: str, out_path: str, rows: list,
 def generate(invoices, classify, out_dir: str, template: str,
              by_invoice: bool = False, stamp_unknown: bool = False,
              split_groups: bool = True, merge_detail: bool = False,
-             label: str | None = None) -> dict:
+             label: str | None = None, sort_by: str = "date_asc") -> dict:
     """
     生成四份入库单 Word，分别对应主界面的四个小项目：
       横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工
@@ -686,7 +700,7 @@ def generate(invoices, classify, out_dir: str, template: str,
                 service_count += 1
 
     # 一张发票 × 一类一行；金额取该票该类的明细合计，数量固定 1
-    rows, warns = build_invoice_category_rows(invoices, classify)
+    rows, warns = build_invoice_category_rows(invoices, classify, sort_by=sort_by)
     if not rows:
         if non_reimb:
             raise RuntimeError("勾选的发票全部是「无法报销」商品，入库单没有可写内容。")
@@ -699,6 +713,7 @@ def generate(invoices, classify, out_dir: str, template: str,
               "excluded_service": 0,
               "material_items": material_count,
               "service_items": service_count,
+              "sort_by": sort_by,
               "groups": {}, "warnings": list(warns), "template": template}
 
     for idx, (key, _doc_kind, pattern) in enumerate(FOUR_GROUPS):

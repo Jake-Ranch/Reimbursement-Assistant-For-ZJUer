@@ -1861,8 +1861,8 @@ class App:
         win.title("生成四份入库单 Word")
         win.configure(bg=BG)
         win.transient(self.root)
-        win.geometry("%dx%d" % (int(760 * s), int(360 * s)))
-        win.minsize(int(680 * s), int(330 * s))
+        win.geometry("%dx%d" % (int(760 * s), int(390 * s)))
+        win.minsize(int(680 * s), int(360 * s))
         win.grab_set()
 
         body = tk.Frame(win, bg=BG)
@@ -1874,7 +1874,7 @@ class App:
             row=0, column=0, columnspan=3, sticky="w")
         tk.Label(body, text="横向专用材料 / 纵向专用材料 / 横向测试加工 / 纵向测试加工，各一份，对应主界面四个小项目。\n"
                            "一张发票在同一类里只写一行，数量统一 1，金额取该票该类明细合计；\n"
-                           "按开票日期排序，和合并 PDF 顺序一致；无法报销商品剔除；同票价外费用跟随该票材料归类。",
+                           "四份入库单都按下面选择的顺序排序；合并 PDF 仍按开票日期排序。",
                  bg=BG, fg=MUTED, font=(FONT, 9), justify="left").grid(
             row=1, column=0, columnspan=3, sticky="w", pady=(int(4 * s), int(14 * s)))
 
@@ -1910,9 +1910,24 @@ class App:
         ttk.Button(body, text="选择…", command=pick_out).grid(
             row=3, column=2, padx=(int(8 * s), 0))
 
+        sort_var = tk.StringVar(value="开票日期 从早到晚")
+        sort_map = {
+            "开票日期 从早到晚": "date_asc",
+            "开票日期 从晚到早": "date_desc",
+            "金额 从小到大": "amount_asc",
+            "金额 从大到小": "amount_desc",
+        }
+        label(4, "排序")
+        ttk.Combobox(body, textvariable=sort_var, values=list(sort_map),
+                     state="readonly").grid(
+            row=4, column=1, columnspan=2, sticky="w", padx=int(8 * s))
+        tk.Label(body, text="金额 = 入库单该行的金额小计；同一金额再按开票日期、发票号排序。",
+                 bg=BG, fg=MUTED, font=(FONT, 8)).grid(
+            row=5, column=1, columnspan=2, sticky="w", padx=int(8 * s))
+
         tk.Label(body, text="分类规则：%s" % (self.classify_path or "内置默认"),
                  bg=BG, fg=MUTED, font=(FONT, 8), anchor="w").grid(
-            row=4, column=0, columnspan=3, sticky="ew", pady=(int(12 * s), 0))
+            row=6, column=0, columnspan=3, sticky="ew", pady=(int(10 * s), 0))
 
         btns = tk.Frame(win, bg=BG)
         btns.pack(fill="x", padx=int(20 * s), pady=(0, int(16 * s)))
@@ -1934,7 +1949,9 @@ class App:
             win.configure(cursor="watch")
             win.update_idletasks()
             try:
-                res = word_export.generate(invs, self.classify, out_dir, tpl)
+                sort_key = sort_map.get(sort_var.get(), "date_asc")
+                res = word_export.generate(invs, self.classify, out_dir, tpl,
+                                           sort_by=sort_key)
             except Exception as e:                  # noqa: BLE001
                 gen_btn.state(["!disabled"])
                 win.configure(cursor="")
@@ -1971,6 +1988,7 @@ class App:
             win.destroy()
             self.notebook.select(0)
 
+            self._log("入库单排序：%s" % sort_var.get(), "info")
             for grp, info in res["groups"].items():
                 self._log("已生成 Word【%s】：%d 行，合计 %s 元%s → %s" % (
                     grp, info["rows"], info["total"],
@@ -1985,6 +2003,7 @@ class App:
                 self._log("[!] %s" % w, "warn")
 
             lines = ["已生成四份入库单："]
+            lines.append("排序：%s" % sort_var.get())
             for grp, info in res["groups"].items():
                 lines.append("· %s：%d 行，合计 ¥%s" % (grp, info["rows"], info["total"]))
             if res.get("non_reimbursable"):
@@ -2384,7 +2403,7 @@ class App:
             "     只有勾选的发票才计入价税合计、商品明细、Excel/CSV/JSON 和入库单 Word。\n"
             "     工具栏可填开票起始日（只保留该日至今），默认按发票号码自动去重。\n"
             "3. 点「生成入库单 Word…」生成四份入库单：横向专用材料、纵向专用材料、横向测试加工、纵向测试加工；\n"
-            "   一张发票同一类只写一行，数量统一 1，金额取该类明细合计；按开票日期排序，和合并 PDF 一致；无法报销商品剔除。\n"
+            "   一张发票同一类只写一行，数量统一 1，金额取该类明细合计；导出时可选择开票日期正序/倒序、金额小到大/大到小；\n"
             "   和原来的发票整理工具一致，覆盖前自动备份）；\n"
             "4. 也可以点「导出 Excel」得到两张工作表（汇总 / 明细），或导出 CSV / JSON；\n"
             "   点「导出 四类合并 PDF…」按四类分别导出 PDF（按开票日期排序，输出到 PDF 所在文件夹\\打印用PDF）。\n"

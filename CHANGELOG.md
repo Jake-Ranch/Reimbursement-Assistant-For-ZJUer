@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.9.0
+
+- Word export dialog now offers four sort choices: 开票日期从早到晚 / 从晚到早 / 金额从小到大 / 金额从大到小.
+- Applies to all four stock sheets; default remains invoice date ascending.
+- Amount sorting uses the sheet row subtotal (same amount falls back to invoice date, then invoice number).
+- Merged PDFs still use invoice-date order.
+
 ## 1.8.0
 
 - Added an `导出500以上 PDF` button and menu item.
